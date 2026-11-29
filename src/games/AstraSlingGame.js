@@ -389,9 +389,9 @@ export class AstraSlingGame {
     this.loadedOrbHolder.clear();
     this.nextOrbHolder.clear();
     if (this.moves > 0 && !this.won) {
-      this.loadedOrbHolder.add(createElementalSpiritMesh(this.currentColor, this.wildActive));
+      this.loadedOrbHolder.add(createElementalSpiritMesh(this.currentColor, false, this.wildActive));
       this.loadedOrbHolder.position.copy(SLING_POS);
-      this.nextOrbHolder.add(createElementalSpiritMesh(this.nextColor, false));
+      this.nextOrbHolder.add(createElementalSpiritMesh(this.nextColor, false, false));
     }
   }
 
@@ -479,7 +479,7 @@ export class AstraSlingGame {
       return;
     }
 
-    const shotMesh = createElementalSpiritMesh(this.currentColor, this.wildActive);
+    const shotMesh = createElementalSpiritMesh(this.currentColor, false, this.wildActive);
     shotMesh.position.copy(SLING_POS);
     this.root.add(shotMesh);
 
@@ -777,8 +777,10 @@ export class AstraSlingGame {
       s.vel.addScaledVector(toCore.normalize(), (GM_GRAVITY / distSq) * dt);
       s.pos.addScaledVector(s.vel, dt);
       s.mesh.position.copy(s.pos);
-      s.mesh.rotation.x += dt * 7;
-      s.mesh.rotation.y += dt * 6;
+      // Tactile cartoon flight stretch along velocity vector!
+      const flightAng = Math.atan2(s.vel.y, s.vel.x);
+      s.mesh.rotation.set(0, 0, flightAng - Math.PI * 0.5);
+      s.mesh.scale.set(0.9, 1.14, 0.95);
 
       if (!s.isPhase) {
         const normal = this.checkShieldCollision(s.pos, ORB_RADIUS);
@@ -798,6 +800,7 @@ export class AstraSlingGame {
           if (o.pos.distanceTo(s.pos) <= ORB_RADIUS * 2.02) {
             captured = true;
             o.vel.addScaledVector(s.vel, 0.25);
+            o.jelly = 0.7;
             if (s.isWild || o.isNova) hitColor = o.color;
             break;
           }
@@ -807,13 +810,15 @@ export class AstraSlingGame {
       if (captured) {
         this.phaseActive = false;
         s.pos.z = 0;
+        s.mesh.rotation.set(0, 0, 0);
         this.orbs.push({
           mesh: s.mesh,
           pos: s.pos.clone(),
           vel: s.vel.clone().multiplyScalar(0.15),
           color: hitColor,
           isNova: false,
-          isWild: s.isWild
+          isWild: s.isWild,
+          jelly: 1.0
         });
         this.activeShot = null;
         this.pendingResolve = 0.08;
@@ -863,9 +868,27 @@ export class AstraSlingGame {
       }
     }
 
-    for (const o of this.orbs) {
+    for (let i = 0; i < this.orbs.length; i++) {
+      const o = this.orbs[i];
       o.mesh.position.copy(o.pos);
-      o.mesh.rotation.y += dt * (o.isNova || o.isWild ? 2.6 : 0.8);
+      if (o.isNova) {
+        o.mesh.rotation.y += dt * 2.4;
+        o.mesh.rotation.z += dt * 1.5;
+      } else {
+        // Keep glossy candy charm facing camera with playful mobile idle wobble
+        o.mesh.rotation.y = 0;
+        o.mesh.rotation.x = 0;
+        o.mesh.rotation.z = Math.sin(elapsed * 2.4 + i * 1.1) * 0.08;
+      }
+
+      // Elastic Jelly Squash & Boing spring
+      if (o.jelly > 0) {
+        o.jelly = Math.max(0, o.jelly - dt * 3.2);
+        const wave = Math.sin(o.jelly * 18) * o.jelly * 0.24;
+        o.mesh.scale.set(1 + wave, 1 - wave * 0.85, 1);
+      } else {
+        o.mesh.scale.set(1, 1, 1);
+      }
     }
 
     if (this.pendingResolve > 0) {

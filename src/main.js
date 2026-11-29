@@ -67,13 +67,15 @@ pmrem.dispose();
 
 const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 100);
 
-// Warm Key Light + Cool Rim Light
-const keyLight = new THREE.DirectionalLight(0xffe6ba, 2.2);
-keyLight.position.set(5, 9, 7);
-const rimLight = new THREE.DirectionalLight(0x5ac8ff, 1.35);
+// Vibrant Mobile Studio Lighting (Front Key + Warm Top + Rim)
+const keyLight = new THREE.DirectionalLight(0xfff0cc, 2.3);
+keyLight.position.set(-3, 7, 9);
+const frontLight = new THREE.DirectionalLight(0xffffff, 1.35);
+frontLight.position.set(1.5, 1.5, 12);
+const rimLight = new THREE.DirectionalLight(0x5ac8ff, 1.3);
 rimLight.position.set(-6, 4, -5);
-const fillLight = new THREE.AmbientLight(0x2a3142, 0.85);
-scene.add(keyLight, rimLight, fillLight);
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0x2d3856, 1.15);
+scene.add(keyLight, frontLight, rimLight, hemiLight);
 
 // Subtle Floating Golden & Starlight Dust Motes in 3D Space
 const dustCount = 160;
@@ -94,14 +96,14 @@ const dustMat = new THREE.PointsMaterial({
 const dustPoints = new THREE.Points(dustGeo, dustMat);
 scene.add(dustPoints);
 
-// Post-Processing Composer with UnrealBloomPass
+// Post-Processing Composer with UnrealBloomPass (high threshold preserves rich candy saturation!)
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.58, // strength
-  0.42, // radius
-  0.74  // threshold
+  0.48, // strength
+  0.38, // radius
+  0.88  // threshold
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());

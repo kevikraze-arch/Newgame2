@@ -1,10 +1,42 @@
 import * as THREE from 'three';
 
 export const ELEMENT_PALETTE = [
-  { id: 0, name: 'Ruby', hex: 0xff2e55, emissive: 0x990a26 },
-  { id: 1, name: 'Cyan', hex: 0x18c4ff, emissive: 0x065580 },
-  { id: 2, name: 'Emerald', hex: 0x1ee688, emissive: 0x076638 },
-  { id: 3, name: 'Solar', hex: 0xffb321, emissive: 0x8a4d00 }
+  {
+    id: 0,
+    name: 'Ruby',
+    hex: 0xff1744,
+    topHex: 0xff7799,
+    deepHex: 0x8f002c,
+    rimHex: 0xff6e8e,
+    emissive: 0xb80028
+  },
+  {
+    id: 1,
+    name: 'Cyan',
+    hex: 0x00b0ff,
+    topHex: 0x80e5ff,
+    deepHex: 0x003eb3,
+    rimHex: 0x70ecff,
+    emissive: 0x005ecb
+  },
+  {
+    id: 2,
+    name: 'Emerald',
+    hex: 0x00e65b,
+    topHex: 0x8aff9e,
+    deepHex: 0x006e2e,
+    rimHex: 0x7dffaa,
+    emissive: 0x008f39
+  },
+  {
+    id: 3,
+    name: 'Solar',
+    hex: 0xffb700,
+    topHex: 0xfff078,
+    deepHex: 0xb84a00,
+    rimHex: 0xffe46b,
+    emissive: 0xc76b00
+  }
 ];
 
 export const MATERIALS = {
@@ -34,20 +66,20 @@ export const MATERIALS = {
     clearcoat: 0.85
   }),
   crystalShield: new THREE.MeshPhysicalMaterial({
-    color: 0x7ae8ff,
-    emissive: 0x166d8c,
-    emissiveIntensity: 0.55,
+    color: 0x5ce6ff,
+    emissive: 0x0e7899,
+    emissiveIntensity: 0.65,
     metalness: 0.1,
     roughness: 0.08,
-    transmission: 0.55,
+    transmission: 0.45,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.9,
     clearcoat: 1.0
   })
 };
 
 const gemMaterialCache = new Map();
-export function getElementMaterial(colorId, boostEmissive = 0.42) {
+export function getElementMaterial(colorId, boostEmissive = 0.52) {
   const key = `${colorId}_${boostEmissive}`;
   if (gemMaterialCache.has(key)) return gemMaterialCache.get(key);
   const entry = ELEMENT_PALETTE[colorId % ELEMENT_PALETTE.length];
@@ -55,29 +87,119 @@ export function getElementMaterial(colorId, boostEmissive = 0.42) {
     color: entry.hex,
     emissive: entry.emissive,
     emissiveIntensity: boostEmissive,
-    metalness: 0.12,
-    roughness: 0.09,
-    transmission: 0.42,
-    thickness: 0.8,
+    metalness: 0.06,
+    roughness: 0.1,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.05
+    clearcoatRoughness: 0.04
   });
   gemMaterialCache.set(key, mat);
   return mat;
 }
 
+const CANDY_VERT = /* glsl */ `
+  varying vec3 vNormalW;
+  varying vec3 vViewDirW;
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    vViewDirW = normalize(cameraPosition - worldPos.xyz);
+    gl_Position = projectionMatrix * viewMatrix * worldPos;
+  }
+`;
+
+const CANDY_FRAG = /* glsl */ `
+  uniform vec3 uTopColor;
+  uniform vec3 uMainColor;
+  uniform vec3 uDeepColor;
+  uniform vec3 uRimColor;
+  uniform float uRainbow;
+  varying vec3 vNormalW;
+  varying vec3 vViewDirW;
+  varying vec2 vUv;
+
+  vec3 hsv2rgb(vec3 c) {
+    vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+  }
+
+  void main() {
+    vec3 N = normalize(vNormalW);
+    vec3 V = normalize(vViewDirW);
+    vec3 L = normalize(vec3(-0.45, 0.68, 0.88));
+
+    float ndl = dot(N, L) * 0.5 + 0.5;
+    vec3 mainC = uMainColor;
+    vec3 deepC = uDeepColor;
+    vec3 topC = uTopColor;
+    vec3 rimC = uRimColor;
+
+    if (uRainbow > 0.5) {
+      float hue = fract(vUv.x * 1.4 + vUv.y * 0.9);
+      vec3 rb = pow(hsv2rgb(vec3(hue, 0.88, 1.0)), vec3(2.2));
+      mainC = rb * 1.25;
+      deepC = rb * 0.35;
+      topC = vec3(1.2);
+      rimC = vec3(1.3);
+    }
+
+    // Bold 3-stop mobile candy color ramp (never muddy grey!)
+    vec3 col = mix(deepC, mainC, smoothstep(0.16, 0.56, ndl));
+    col = mix(col, topC, smoothstep(0.68, 0.95, ndl) * 0.55);
+
+    // Subsurface inner gummy bounce glow at bottom-right
+    float bounce = max(0.0, dot(N, normalize(vec3(0.4, -0.75, 0.55))));
+    col += topC * pow(bounce, 2.4) * 0.28;
+
+    // Crisp cartoon Fresnel rim outline so stacked balls pop cleanly
+    float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.6);
+    col = mix(col, rimC * 1.25, fresnel * 0.68);
+
+    // Signature glossy jellybean window highlight + mini secondary sparkle dot
+    vec3 H1 = normalize(L + V);
+    float spec1 = smoothstep(0.952, 0.978, max(0.0, dot(N, H1)));
+    vec3 H2 = normalize(normalize(vec3(-0.72, 0.25, 0.82)) + V);
+    float spec2 = smoothstep(0.982, 0.993, max(0.0, dot(N, H2)));
+    col = mix(col, vec3(1.55), clamp(spec1 * 0.95 + spec2 * 0.78, 0.0, 1.0));
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+const candyShaderCache = new Map();
+const sharedSphereGeo = new THREE.SphereGeometry(0.38, 32, 32);
+const sharedEmblemMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92 });
+
+function getCandyOrbMaterial(colorId, isWild = false) {
+  const key = isWild ? 'wild' : `c_${colorId % ELEMENT_PALETTE.length}`;
+  if (candyShaderCache.has(key)) return candyShaderCache.get(key);
+
+  const p = ELEMENT_PALETTE[colorId % ELEMENT_PALETTE.length];
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: CANDY_VERT,
+    fragmentShader: CANDY_FRAG,
+    uniforms: {
+      uTopColor: { value: new THREE.Color(p.topHex).multiplyScalar(1.25) },
+      uMainColor: { value: new THREE.Color(p.hex).multiplyScalar(1.22) },
+      uDeepColor: { value: new THREE.Color(p.deepHex).multiplyScalar(1.05) },
+      uRimColor: { value: new THREE.Color(p.rimHex).multiplyScalar(1.3) },
+      uRainbow: { value: isWild ? 1.0 : 0.0 }
+    }
+  });
+  candyShaderCache.set(key, mat);
+  return mat;
+}
+
 /**
- * Creates an ornate 3D Clockwork Dragon / Astrolabe Relic Core for Astra Sling.
+ * Creates a 3DClockwork Dragon / Astrolabe Relic Core fallback for Astra Sling.
  */
 export function createDragonRelicCore(stageIndex = 0) {
   const group = new THREE.Group();
-
-  // Inner carved obsidian planetoid shell
-  const shellGeo = new THREE.IcosahedronGeometry(1.52, 2);
-  const shell = new THREE.Mesh(shellGeo, MATERIALS.obsidian);
+  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1.52, 2), MATERIALS.obsidian);
   group.add(shell);
 
-  // Glowing molten crystal heart peeking through filigree
   const heartColors = [0xff9d1c, 0x18e0b5, 0xff335f];
   const heartMat = new THREE.MeshStandardMaterial({
     color: heartColors[stageIndex % 3],
@@ -89,76 +211,75 @@ export function createDragonRelicCore(stageIndex = 0) {
   heart.name = 'relicHeart';
   group.add(heart);
 
-  // Gilded Equatorial & Meridian Astrolabe Rings
   const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.56, 0.075, 16, 64), MATERIALS.gold);
-  group.add(ring1);
-
   const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.06, 16, 64), MATERIALS.gold);
   ring2.rotation.x = Math.PI / 2;
-  group.add(ring2);
-
-  const ring3 = new THREE.Mesh(new THREE.TorusGeometry(1.54, 0.05, 16, 64), MATERIALS.darkBronze);
-  ring3.rotation.y = Math.PI / 2;
-  group.add(ring3);
-
-  // Clockwork Gear Teeth & Dragon Crest Horns around shell
-  const gearGroup = new THREE.Group();
-  gearGroup.name = 'clockworkGears';
-  const toothGeo = new THREE.BoxGeometry(0.18, 0.28, 0.18);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    const tooth = new THREE.Mesh(toothGeo, MATERIALS.gold);
-    tooth.position.set(Math.cos(a) * 1.6, Math.sin(a) * 1.6, 0);
-    tooth.rotation.z = a;
-    gearGroup.add(tooth);
-  }
-
-  // Sculpted Golden Dragon Crest / Crown Spires
-  const hornGeo = new THREE.ConeGeometry(0.16, 0.62, 6);
-  for (let i = 0; i < 6; i++) {
-    const phi = (i / 6) * Math.PI * 2;
-    const horn = new THREE.Mesh(hornGeo, MATERIALS.gold);
-    horn.position.set(0, Math.cos(phi) * 1.66, Math.sin(phi) * 1.66);
-    horn.rotation.x = phi;
-    gearGroup.add(horn);
-  }
-  group.add(gearGroup);
-
+  group.add(ring1, ring2);
   return group;
 }
 
 /**
- * Creates a 3D Elemental Spirit / Critter Orb with faceted jewel body, inner spark, and golden crown ring.
+ * Creates a Bold, Candy-Glossy Mobile Game 3D Orb with distinct front charm emblem.
  */
-export function createElementalSpiritMesh(colorId, isNovaBooster = false) {
+export function createElementalSpiritMesh(colorId, isSpecial = false, isWild = false) {
   const group = new THREE.Group();
 
-  if (isNovaBooster) {
-    const core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.42, 1),
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        emissive: 0xffc83d,
-        emissiveIntensity: 2.2,
-        roughness: 0.1
-      })
-    );
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.05, 12, 32), MATERIALS.gold);
-    halo.rotation.x = Math.PI * 0.35;
-    group.add(core, halo);
+  // Wild Rainbow Omni-Candy Orb
+  if (isWild) {
+    const orb = new THREE.Mesh(sharedSphereGeo, getCandyOrbMaterial(0, true));
+    const starRing = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.038, 10, 32), MATERIALS.gold);
+    group.add(orb, starRing);
     return group;
   }
 
-  const gem = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.37, 1),
-    getElementMaterial(colorId, 0.48)
-  );
-  const cap = new THREE.Mesh(
-    new THREE.TorusGeometry(0.28, 0.038, 10, 24),
-    MATERIALS.gold
-  );
-  cap.rotation.x = Math.PI / 2;
-  group.add(gem, cap);
+  // Solar Nova Bomb Booster
+  if (isSpecial) {
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.39, 24, 24),
+      new THREE.MeshStandardMaterial({
+        color: 0xffe666,
+        emissive: 0xff9900,
+        emissiveIntensity: 2.1,
+        roughness: 0.1
+      })
+    );
+    const spikes = new THREE.Mesh(new THREE.OctahedronGeometry(0.49, 0), MATERIALS.gold);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.045, 10, 32), MATERIALS.gold);
+    halo.rotation.x = Math.PI * 0.32;
+    group.add(core, spikes, halo);
+    return group;
+  }
+
+  // Plump Glossy Candy Sphere
+  const cid = colorId % 4;
+  const sphere = new THREE.Mesh(sharedSphereGeo, getCandyOrbMaterial(cid, false));
+  group.add(sphere);
+
+  // Subtle Embossed Front Toy Charm Emblem (+Z facing camera for instant mobile readability!)
+  let emblem;
+  if (cid === 0) {
+    // Ruby Diamond Charm
+    emblem = new THREE.Mesh(new THREE.OctahedronGeometry(0.125, 0), sharedEmblemMat);
+    emblem.scale.set(0.9, 1.25, 0.35);
+  } else if (cid === 1) {
+    // Sky Ring Bubble Charm
+    emblem = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.032, 8, 20), sharedEmblemMat);
+    emblem.scale.set(1, 1, 0.4);
+  } else if (cid === 2) {
+    // Lime Plus/Clover Charm
+    emblem = new THREE.Group();
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.07, 0.05), sharedEmblemMat);
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.21, 0.05), sharedEmblemMat);
+    emblem.add(hBar, vBar);
+  } else {
+    // Solar Star Triangle/Crown Charm
+    emblem = new THREE.Mesh(new THREE.ConeGeometry(0.125, 0.21, 3), sharedEmblemMat);
+    emblem.rotation.x = Math.PI * 0.08;
+    emblem.scale.set(1, 1, 0.35);
+  }
+  emblem.position.set(0.03, -0.03, 0.355);
+  group.add(emblem);
+
   return group;
 }
 
