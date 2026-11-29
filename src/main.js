@@ -39,6 +39,7 @@ const winStars = document.getElementById('win-stars');
 const winHeading = document.getElementById('win-heading');
 const winSub = document.getElementById('win-sub');
 const winScoreVal = document.getElementById('win-score-val');
+const btnContinueMoves = document.getElementById('btn-continue-moves');
 const btnNextLevel = document.getElementById('btn-next-level');
 
 // --- Rich Cartoon-3D Candy/Toy Ball Palette (Spot-On Look Preserved!) ---
@@ -177,6 +178,11 @@ let lost = false;
 let winTimer = 0;
 let shotsUntilDrop = 3;
 let overloadTimer = 0;
+let hasFiredThisStage = false;
+let turnPendingEnd = false;
+let turnSettleTimer = 0;
+let slideCheckTimer = 0;
+let zeroMovesTimer = 0;
 
 let boosters = { slow: 2, phase: 2, wild: 2 };
 let slowTimer = 0;
@@ -397,6 +403,7 @@ function initLevel(lvl) {
   bgLayer.style.backgroundImage = `url('${WORLDS[worldIdx].bg}')`;
   threeLayer.setWorld(worldIdx);
   winModal.classList.add('is-hidden');
+  btnContinueMoves.classList.add('is-hidden');
 
   particles = [];
   rings = [];
@@ -421,6 +428,11 @@ function initLevel(lvl) {
   winTimer = 0;
   shotsUntilDrop = spec.dropEvery;
   overloadTimer = 0;
+  hasFiredThisStage = false;
+  turnPendingEnd = false;
+  turnSettleTimer = 0;
+  slideCheckTimer = 0;
+  zeroMovesTimer = 0;
   slowTimer = 0;
   phaseActive = false;
   wildActive = false;
@@ -429,8 +441,7 @@ function initLevel(lvl) {
   const cR = coreR();
   const oR = orbR();
 
-  // Seed Multi-Layer Armor Rings with ZERO pre-existing 3-matches!
-  // Special Jackpot & Lightning Orbs are buried in Layer 0 (inner core ring) so you must dig to earn them!
+  // 1. Place uncolored orbs around Core
   let placed = 0;
   for (let layer = 0; layer < spec.layers && placed < spec.orbCount; layer++) {
     const ringR = cR + oR + layer * (oR * 1.84);
@@ -447,8 +458,6 @@ function initLevel(lvl) {
       const isKey = !isJackpot && !isLightning && spec.hasKey && layer === 1 && i === 3;
       const isStone =
         !isJackpot && !isLightning && !isKey && layer >= 1 && placed < spec.stoneCount * 3 && i % 4 === 1;
-
-      const col = pickSafeSeedColor(ox, oy, oR, spec.colorCount, orbs);
       const hp =
         !isJackpot && !isLightning && !isKey && !isStone && layer >= 1 && i < spec.iceCount ? 2 : 1;
 
@@ -457,11 +466,11 @@ function initLevel(lvl) {
         y: oy,
         vx: 0,
         vy: 0,
-        col,
+        col: -1,
         nova: false,
         jackpot: isJackpot,
         lightning: isLightning,
-        stone: isStone, // Dark-iron blocker ball: can only be cleared by adjacent explosions or Super Dragon smash!
+        stone: isStone,
         wild: false,
         isKey,
         hp,
@@ -469,6 +478,55 @@ function initLevel(lvl) {
       });
       placed++;
     }
+  }
+
+  // 2. Synchronously settle all orbs into their exact physical valleys BEFORE coloring!
+  for (let step = 0; step < 40; step++) {
+    for (const o of orbs) {
+      const dx = c.x - o.x;
+      const dy = c.y - o.y;
+      const d = Math.max(1, Math.hypot(dx, dy));
+      o.vx = (o.vx + (dx / d) * 8.5 * S) * 0.82;
+      o.vy = (o.vy + (dy / d) * 8.5 * S) * 0.82;
+      o.x += o.vx * 0.016;
+      o.y += o.vy * 0.016;
+    }
+    for (let pass = 0; pass < 4; pass++) {
+      for (let i = 0; i < orbs.length; i++) {
+        for (let j = i + 1; j < orbs.length; j++) {
+          const a = orbs[i];
+          const b = orbs[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const d = Math.max(0.1, Math.hypot(dx, dy));
+          const minD = oR * 2.02;
+          if (d < minD) {
+            const push = (minD - d) * 0.5;
+            a.x -= (dx / d) * push;
+            a.y -= (dy / d) * push;
+            b.x += (dx / d) * push;
+            b.y += (dy / d) * push;
+          }
+        }
+        const o = orbs[i];
+        const rdx = o.x - c.x;
+        const rdy = o.y - c.y;
+        const rd = Math.max(1, Math.hypot(rdx, rdy));
+        if (rd < cR + oR) {
+          o.x = c.x + (rdx / rd) * (cR + oR);
+          o.y = c.y + (rdy / rd) * (cR + oR);
+        }
+      }
+    }
+  }
+
+  // 3. Assign safe non-pre-matched colors to the settled positions!
+  const coloredSoFar = [];
+  for (const o of orbs) {
+    o.vx = 0;
+    o.vy = 0;
+    o.col = pickSafeSeedColor(o.x, o.y, oR, spec.colorCount, coloredSoFar);
+    coloredSoFar.push(o);
   }
 
   const outer = getOutermostOrbEdge();
@@ -547,6 +605,7 @@ function loseHeart(reasonText) {
   if (lives <= 0) {
     lost = true;
     setTimeout(() => {
+      btnContinueMoves.classList.add('is-hidden');
       winStars.textContent = '💔 💔 💔';
       winHeading.textContent = `LEVEL ${level} FAILED`;
       winSub.textContent = reasonText;
@@ -555,6 +614,42 @@ function loseHeart(reasonText) {
       winModal.classList.remove('is-hidden');
     }, 650);
   }
+}
+
+function showOutOfMovesModal() {
+  if (won || lost) return;
+  lost = true;
+  sfx.playLifeLost();
+
+  const cost = coins >= 50 ? 50 : 0;
+  btnContinueMoves.textContent = cost > 0 ? '+5 MOVES (50 🪙)' : '🎁 FREE +3 MOVES!';
+  btnContinueMoves.classList.remove('is-hidden');
+
+  winStars.textContent = '⏳ 0 MOVES';
+  winHeading.textContent = 'OUT OF MOVES!';
+  winSub.textContent = `So close! Boss is down to ${getShieldPct()}%!`;
+  winScoreVal.textContent = score.toLocaleString();
+  btnNextLevel.textContent = 'RETRY LEVEL ↻';
+  winModal.classList.remove('is-hidden');
+}
+
+function finishPlayerTurn() {
+  turnPendingEnd = false;
+  if (won || lost) return;
+
+  if (!shotScoredMatch && !shotHitCoreDirect) {
+    streak = 0;
+    shotsUntilDrop -= 2;
+  } else {
+    shotsUntilDrop -= 1;
+  }
+
+  // Only drop new armor balls if the player still has moves left!
+  if (shotsUntilDrop <= 0 && bossHp > 0 && moves > 0) {
+    shotsUntilDrop = spec.dropEvery;
+    spawnSkyDropBalls(spec.dropCount);
+  }
+  syncHud();
 }
 
 function checkWardHit(x, y, rad) {
@@ -642,11 +737,10 @@ function triggerLightningWipe(originX, originY, targetColor) {
 }
 
 /**
- * Evaluates matches ONLY around active color groups (Special Orbs do NOT act as passive wildcards!).
- * Instead, Special Orbs detonate when an adjacent 3-match explodes right beside them, or on direct snipe!
+ * Pure Match Resolver — called both right after impacts AND continuously whenever balls slide together!
  */
 function resolveMatches() {
-  if (won || lost) return;
+  if (won || lost) return false;
   const oR = orbR();
   const launcher = LAUNCHERS[launcherIdx];
   const vis = new Set();
@@ -669,7 +763,7 @@ function resolveMatches() {
         if (vis.has(j) || orbs[j].stone || orbs[j].jackpot || orbs[j].lightning) continue;
         const matchable = orbs[j].col === targetCol || orbs[j].wild;
         if (!matchable) continue;
-        if (Math.hypot(orbs[u].x - orbs[j].x, orbs[u].y - orbs[j].y) <= oR * 2.42) {
+        if (Math.hypot(orbs[u].x - orbs[j].x, orbs[u].y - orbs[j].y) <= oR * 2.28) {
           vis.add(j);
           q.push(j);
         }
@@ -679,39 +773,10 @@ function resolveMatches() {
   }
 
   if (!groups.length) {
-    // End-of-turn check: Did the player fail to match AND fail to hit the Boss Core directly?
-    if (!shotScoredMatch && !shotHitCoreDirect) {
-      streak = 0;
-      // Sloppy missed shots accelerate Sky-Drop reinforcements by 2!
-      shotsUntilDrop -= 2;
-    } else {
-      // Good shots hold reinforcements back!
-      shotsUntilDrop -= 1;
-    }
-
-    if (shotsUntilDrop <= 0 && bossHp > 0) {
-      shotsUntilDrop = spec.dropEvery;
-      spawnSkyDropBalls(spec.dropCount);
-    }
-    syncHud();
-
     if (bossHp <= 0 || (orbs.length === 0 && fallingOrbs.length === 0)) {
       triggerVictory();
-      return;
     }
-
-    if (moves <= 0 && bossHp > 0 && fallingOrbs.length === 0) {
-      if (getShieldPct() <= 18 && lives > 1) {
-        moves = 3;
-        lives--;
-        syncHud();
-        spawnPopup(W / 2, corePos().y, '❤️ TRADED 1 HEART FOR +3 MOVES!', '#ffe066', true);
-      } else {
-        lives = 1; // Force Stage Failed modal on 0 moves!
-        loseHeart('Ran Out of Moves!');
-      }
-    }
-    return;
+    return false;
   }
 
   if (!shotScoredMatch) {
@@ -721,6 +786,10 @@ function resolveMatches() {
       spawnPopup(W / 2, H * 0.22, '🔥🔥 FEVER STREAK! +40% DMG!', '#ffb703', true);
     }
   }
+
+  // Extend settle timers whenever a delayed slide-match pops!
+  zeroMovesTimer = 0;
+  if (turnPendingEnd) turnSettleTimer = 0.5;
 
   combo++;
   sfx.playCombo(combo - 1);
@@ -756,7 +825,6 @@ function resolveMatches() {
     cx /= grp.length;
     cy /= grp.length;
 
-    // Check adjacent special orbs or stone blockers caught in this match's blast!
     orbs.forEach((o, idx) => {
       if (rem.has(idx)) return;
       const nearMatch = grp.some((gIdx) => Math.hypot(orbs[gIdx].x - o.x, orbs[gIdx].y - o.y) <= oR * 2.55);
@@ -771,7 +839,7 @@ function resolveMatches() {
         lightningTriggered = { x: o.x, y: o.y, col };
         rem.add(idx);
       } else if (o.stone) {
-        rem.add(idx); // Adjacent color match cracks Stone Blockers!
+        rem.add(idx);
         spawnBurst(o.x, o.y, '#94a3b8', 10, 0.8);
       }
     });
@@ -789,7 +857,6 @@ function resolveMatches() {
     spawnRing(cx, cy, style.hi, 80 * S * launcher.powerMul);
     shake = Math.min(15, 5 + combo * 3);
 
-    // Balanced Armor-Chip Damage: popping outer balls chips Boss HP, while opening a gap to hit the Core deals the big blows!
     const rawDmg = Math.round(
       (grp.length * 3.8 * combo + (hitNova ? 18 : 0)) * launcher.powerMul * feverMul * bankMul
     );
@@ -860,10 +927,12 @@ function resolveMatches() {
   } else {
     resolveT = 0.34;
   }
+  return true;
 }
 
 function triggerVictory() {
   won = true;
+  turnPendingEnd = false;
   bossHp = 0;
   winTimer = 0.01;
   const stars = lives === 3 && moves >= 4 ? 3 : lives >= 2 ? 2 : 1;
@@ -889,6 +958,7 @@ function triggerVictory() {
   }
 
   setTimeout(() => {
+    btnContinueMoves.classList.add('is-hidden');
     winStars.textContent =
       '★ '.repeat(stars).trim() + (stars < 3 ? ' ' + '☆ '.repeat(3 - stars).trim() : '');
     winHeading.textContent = `LEVEL ${level} CLEAR!`;
@@ -975,6 +1045,10 @@ canvas.addEventListener('pointerup', () => {
   };
 
   wildActive = false;
+  hasFiredThisStage = true;
+  turnPendingEnd = true;
+  turnSettleTimer = 0.55;
+  zeroMovesTimer = 0;
   moves--;
   combo = 0;
   recoil = 11;
@@ -1083,6 +1157,26 @@ btnWild.addEventListener('click', () => {
 });
 
 btnSwap.addEventListener('click', swapColors);
+
+btnContinueMoves.addEventListener('click', () => {
+  sfx.unlock();
+  if (coins >= 50) {
+    coins -= 50;
+    moves += 5;
+    spawnPopup(W / 2, corePos().y + 64, '⏳ +5 EXTRA MOVES!', '#ffe066', true);
+  } else {
+    moves += 3;
+    spawnPopup(W / 2, corePos().y + 64, '🎁 +3 BONUS MOVES!', '#ffe066', true);
+  }
+  lost = false;
+  zeroMovesTimer = 0;
+  turnPendingEnd = false;
+  winModal.classList.add('is-hidden');
+  btnContinueMoves.classList.add('is-hidden');
+  pickSmartColors(true);
+  sfx.playBooster();
+  syncHud();
+});
 
 btnNextLevel.addEventListener('click', () => {
   sfx.unlock();
@@ -1547,6 +1641,7 @@ function frame(now) {
         });
         sfx.playBounce();
         fallingOrbs.splice(i, 1);
+        resolveT = Math.max(resolveT, 0.14);
       }
     }
 
@@ -1781,6 +1876,46 @@ function frame(now) {
     if (resolveT > 0) {
       resolveT -= dt;
       if (resolveT <= 0) resolveMatches();
+    }
+
+    // 1. Continuous Valley-Slide Match Detector:
+    // Whenever 3+ same-color balls slowly roll or slide together into contact, pop them right away!
+    if (hasFiredThisStage && !won && !lost && resolveT <= 0) {
+      slideCheckTimer -= dt;
+      if (slideCheckTimer <= 0) {
+        slideCheckTimer = 0.13;
+        resolveMatches();
+      }
+    }
+
+    // 2. Turn-End Settle Handler:
+    // Waits until shot impacts + delayed valley slides finish before ticking sky-drop counter
+    if (turnPendingEnd && !shot && resolveT <= 0 && !won && !lost) {
+      turnSettleTimer -= dt;
+      if (turnSettleTimer <= 0) {
+        resolveMatches();
+        if (resolveT <= 0 && !won && !lost) {
+          finishPlayerTurn();
+        }
+      }
+    }
+
+    // 3. Bulletproof 0-Moves Watchdog:
+    // Guarantees Out-of-Moves modal always triggers cleanly once shots, slides & cascades finish!
+    if (moves <= 0 && !shot && fallingOrbs.length === 0 && !turnPendingEnd && resolveT <= 0 && !won && !lost) {
+      zeroMovesTimer += dt;
+      if (zeroMovesTimer >= 0.85) {
+        resolveMatches();
+        if (!won && !lost && resolveT <= 0) {
+          if (bossHp <= 0 || orbs.length === 0) {
+            triggerVictory();
+          } else {
+            showOutOfMovesModal();
+          }
+        }
+      }
+    } else {
+      zeroMovesTimer = 0;
     }
 
     particles.forEach((p) => {

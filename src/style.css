@@ -443,6 +443,31 @@ body {
   color: #b84a00;
 }
 
+.modal-btn-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.gold-continue-btn {
+  width: 100%;
+  padding: 13px 20px;
+  border-radius: 18px;
+  border: 2px solid #ffe885;
+  border-bottom: 5px solid #944900;
+  background: linear-gradient(180deg, #ffbe2e 0%, #e67700 100%);
+  color: #ffffff;
+  font-family: var(--font-title);
+  font-size: 1.12rem;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 0 rgba(100, 40, 0, 0.7);
+  cursor: pointer;
+}
+
+.gold-continue-btn:active {
+  transform: translateY(3px);
+}
+
 .big-play-btn {
   width: 100%;
   padding: 13px 20px;
