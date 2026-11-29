@@ -26,9 +26,14 @@ const btnNotify = document.getElementById('btn-notify');
 const uiNotifyDot = document.getElementById('ui-notify-dot');
 const btnAudio = document.getElementById('btn-audio');
 const btnTune = document.getElementById('btn-tune');
+const btnDragonFury = document.getElementById('btn-dragon-fury');
+const uiDragonStatus = document.getElementById('ui-dragon-status');
+const uiDragonFill = document.getElementById('ui-dragon-fill');
+const uiDragonSub = document.getElementById('ui-dragon-sub');
 const btnLauncher = document.getElementById('btn-launcher');
 const uiLauncherIcon = document.getElementById('ui-launcher-icon');
 const uiLauncherName = document.getElementById('ui-launcher-name');
+const badgeLauncher = document.getElementById('badge-launcher');
 
 const btnSlow = document.getElementById('btn-slow');
 const btnPhase = document.getElementById('btn-phase');
@@ -87,13 +92,15 @@ function preloadWorldAssets(wIdx) {
 }
 preloadWorldAssets(0);
 
-// --- RPG Launchers (Balanced Power, Speed, Sight & Layer-Smash Perks) ---
-const LAUNCHERS = [
+// --- Tactical Base Launchers (Unlock by Level OR Early Coin Purchase!) ---
+const BASE_LAUNCHERS = [
   {
     id: 'sling',
     icon: '🏹',
     name: 'Slingshot',
     perk: 'Speed 1.0x • Tight Gravity Curves',
+    unlockLvl: 1,
+    unlockCoins: 0,
     speed: 4.55,
     aimSteps: 58,
     powerMul: 1.0,
@@ -105,10 +112,12 @@ const LAUNCHERS = [
     id: 'crossbow',
     icon: '⚙️',
     name: 'Crossbow',
-    perk: 'Speed 1.3x • Extended Bank-Shot Sight!',
+    perk: 'Speed 1.28x • Long Bank-Shot Sight!',
+    unlockLvl: 7,
+    unlockCoins: 250,
     speed: 5.8,
     aimSteps: 102,
-    powerMul: 1.1,
+    powerMul: 1.08,
     smashLayers: 0,
     chillOnHit: false,
     use3D: false
@@ -117,27 +126,33 @@ const LAUNCHERS = [
     id: 'mortar',
     icon: '🔮',
     name: 'Frost Mortar',
-    perk: 'Power 1.2x • Matches Chill Guards 2s!',
+    perk: 'Power 1.16x • Matches Chill Guards 2s!',
+    unlockLvl: 14,
+    unlockCoins: 450,
     speed: 5.05,
     aimSteps: 70,
-    powerMul: 1.2,
+    powerMul: 1.16,
     smashLayers: 0,
     chillOnHit: true,
     use3D: false
-  },
-  {
-    id: 'dragon3d',
-    icon: '🐉',
-    name: 'Super Dragon',
-    perk: 'Power 1.25x • SMASHES 1 BLOCKER LAYER!',
-    speed: 5.45,
-    aimSteps: 78,
-    powerMul: 1.25,
-    smashLayers: 1,
-    chillOnHit: false,
-    use3D: true
   }
 ];
+
+// --- 3D Super Dragon Ultimate (3-Shot Heavy Transformation + Purchasable Ammo Packs!) ---
+const DRAGON_ULTIMATE = {
+  id: 'dragon3d',
+  icon: '🐉',
+  name: 'Super Dragon',
+  perk: 'ULTIMATE! 1.3x DMG + SMASHES 1 LAYER!',
+  speed: 5.5,
+  aimSteps: 82,
+  powerMul: 1.3,
+  smashLayers: 1,
+  chillOnHit: false,
+  use3D: true
+};
+
+const DRAGON_FURY_MAX = 5;
 
 const threeLayer = new ThreeTouchLayer(threeContainer);
 
@@ -183,8 +198,28 @@ function loadSavedState() {
 const saved = loadSavedState();
 
 let level = saved?.level >= 1 ? saved.level : 1;
+let highestLevel = Math.max(saved?.highestLevel || 1, level);
+let unlockedLaunchers = Array.isArray(saved?.unlockedLaunchers) ? saved.unlockedLaunchers : ['sling'];
 let worldIdx = 0;
-let launcherIdx = saved?.launcherIdx >= 0 ? saved.launcherIdx % LAUNCHERS.length : 0;
+let launcherIdx =
+  saved?.launcherIdx >= 0 && saved?.launcherIdx < BASE_LAUNCHERS.length ? saved.launcherIdx : 0;
+let dragonCharge = typeof saved?.dragonCharge === 'number' ? saved.dragonCharge : 0;
+let dragonShots = typeof saved?.dragonShots === 'number' ? saved.dragonShots : 0;
+let lastFiredLauncher = BASE_LAUNCHERS[0];
+let pendingUnlockIdx = -1;
+let pendingUnlockUntil = 0;
+
+function isLauncherUnlocked(idx) {
+  const l = BASE_LAUNCHERS[idx];
+  if (!l) return false;
+  return highestLevel >= l.unlockLvl || unlockedLaunchers.includes(l.id);
+}
+if (!isLauncherUnlocked(launcherIdx)) launcherIdx = 0;
+
+function getActiveLauncher() {
+  return dragonShots > 0 ? DRAGON_ULTIMATE : BASE_LAUNCHERS[launcherIdx];
+}
+
 let coins = typeof saved?.coins === 'number' ? saved.coins : 250;
 let notifBonusClaimed = Boolean(saved?.notifBonusClaimed);
 let manualTuneOverride = false;
@@ -230,20 +265,40 @@ let phaseActive = false;
 let wildActive = false;
 
 function saveProgress(overrideLevel = level) {
+  highestLevel = Math.max(highestLevel, overrideLevel);
   try {
     localStorage.setItem(
       SAVE_KEY,
       JSON.stringify({
         level: overrideLevel,
+        highestLevel,
+        unlockedLaunchers,
         coins,
         boosters,
         launcherIdx,
+        dragonCharge,
+        dragonShots,
         notifBonusClaimed
       })
     );
   } catch {
     // Ignore storage quota errors in private browsing
   }
+}
+
+function addDragonFury(points = 1) {
+  if (won || lost) return;
+  dragonCharge += points;
+  if (dragonCharge >= DRAGON_FURY_MAX) {
+    dragonCharge -= DRAGON_FURY_MAX;
+    dragonShots += 3;
+    sfx.playJackpot();
+    triggerFlash('#ffaa00', 0.36);
+    const s = slingPos();
+    spawnBurst(s.x, s.y - 10, '#ffb703', 28, 1.3);
+    spawnPopup(W / 2, s.y - 68, '🐉 DRAGON FURY! 3 SUPER SHOTS!', '#ffe066', true);
+  }
+  saveProgress();
 }
 
 // VFX State
@@ -493,9 +548,25 @@ function syncHud() {
   btnPhase.classList.toggle('is-armed', phaseActive);
   btnWild.classList.toggle('is-armed', wildActive);
 
-  const l = LAUNCHERS[launcherIdx];
+  const l = getActiveLauncher();
   uiLauncherIcon.textContent = l.icon;
-  uiLauncherName.textContent = l.name;
+  uiLauncherName.textContent = dragonShots > 0 ? 'Dragon!' : l.name;
+  btnLauncher.classList.toggle('is-dragon-active', dragonShots > 0);
+
+  if (dragonShots > 0) {
+    badgeLauncher.textContent = `${dragonShots}`;
+    badgeLauncher.classList.remove('is-hidden');
+    btnDragonFury.classList.add('is-active');
+    uiDragonStatus.textContent = `x${dragonShots}`;
+    uiDragonFill.style.width = '100%';
+    uiDragonSub.textContent = 'ACTIVE! +3 (60🪙)';
+  } else {
+    badgeLauncher.classList.add('is-hidden');
+    btnDragonFury.classList.remove('is-active');
+    uiDragonStatus.textContent = `${dragonCharge}/${DRAGON_FURY_MAX}`;
+    uiDragonFill.style.width = `${Math.min(100, (dragonCharge / DRAGON_FURY_MAX) * 100)}%`;
+    uiDragonSub.textContent = '+3 (60🪙)';
+  }
 }
 
 /**
@@ -539,6 +610,7 @@ function pickSafeSeedColor(x, y, oR, colorCount, existingOrbs) {
 }
 
 function initLevel(lvl) {
+  const prevHighest = highestLevel;
   level = Math.max(1, lvl);
   spec = buildLevelSpec(level);
   worldIdx = spec.wIdx;
@@ -552,6 +624,17 @@ function initLevel(lvl) {
   saveProgress(level);
   winModal.classList.add('is-hidden');
   btnContinueMoves.classList.add('is-hidden');
+
+  // Auto-unlock celebration when reaching Level 7 (Crossbow) or Level 14 (Frost Mortar)!
+  if (prevHighest < 7 && highestLevel >= 7 && !unlockedLaunchers.includes('crossbow')) {
+    unlockedLaunchers.push('crossbow');
+    saveProgress(level);
+    setTimeout(() => spawnPopup(W / 2, corePos().y - 38, '🔓 CROSSBOW UNLOCKED!', '#ffe066', true), 350);
+  } else if (prevHighest < 14 && highestLevel >= 14 && !unlockedLaunchers.includes('mortar')) {
+    unlockedLaunchers.push('mortar');
+    saveProgress(level);
+    setTimeout(() => spawnPopup(W / 2, corePos().y - 38, '🔓 FROST MORTAR UNLOCKED!', '#85f2ff', true), 350);
+  }
 
   particles = [];
   rings = [];
@@ -1013,7 +1096,7 @@ function triggerRainbowPrismPop(wildIdx) {
   const wOrb = orbs[wildIdx];
   if (!wOrb) return false;
   const oR = orbR();
-  const launcher = LAUNCHERS[launcherIdx];
+  const launcher = lastFiredLauncher || getActiveLauncher();
 
   // Find nearest neighbor orb(s) touching the Rainbow Ball
   const touching = [];
@@ -1056,6 +1139,10 @@ function triggerRainbowPrismPop(wildIdx) {
   score += dmg * 50;
   spawnPopup(wOrb.x, wOrb.y - 14, `🌈 RAINBOW PRISM! -${dmg} HP`, '#ffb3ff', true);
 
+  if (launcher.id !== 'dragon3d') {
+    addDragonFury(1);
+  }
+
   orbs = orbs.filter((_, i) => !rem.has(i));
   syncHud();
 
@@ -1075,7 +1162,7 @@ function triggerRainbowPrismPop(wildIdx) {
 function resolveMatches() {
   if (won || lost) return false;
   const oR = orbR();
-  const launcher = LAUNCHERS[launcherIdx];
+  const launcher = lastFiredLauncher || getActiveLauncher();
   const colorVis = new Set();
   const groups = [];
 
@@ -1150,6 +1237,11 @@ function resolveMatches() {
   sfx.playCombo(combo - 1);
   threeLayer.triggerBossHit();
   hitStop = 0.045;
+
+  // Charge Super Dragon Fury (+2 on Trick Shots or Multi-Combos, +1 on normal matches!)
+  if (launcher.id !== 'dragon3d') {
+    addDragonFury(combo > 1 || lastShotWasBanked ? 2 : 1);
+  }
 
   if (launcher.chillOnHit) {
     slowTimer = Math.max(slowTimer, 2.2);
@@ -1354,7 +1446,7 @@ canvas.addEventListener('pointermove', (e) => {
 
 function updateAim(p) {
   const s = slingPos();
-  const launcher = LAUNCHERS[launcherIdx];
+  const launcher = getActiveLauncher();
   let dx = s.x - p.x;
   let dy = s.y - p.y;
 
@@ -1379,7 +1471,8 @@ canvas.addEventListener('pointerup', () => {
   if (Math.hypot(aimVel.x, aimVel.y) < 65 * S) return;
 
   const s = slingPos();
-  const launcher = LAUNCHERS[launcherIdx];
+  const launcher = getActiveLauncher();
+  lastFiredLauncher = launcher;
   shotScoredMatch = false;
   shotHitCoreDirect = false;
   lastShotWasBanked = false;
@@ -1393,12 +1486,18 @@ canvas.addEventListener('pointerup', () => {
     wild: wildActive,
     phase: phaseActive,
     smashesLeft: launcher.smashLayers,
+    powerMul: launcher.powerMul,
+    isDragonShot: launcher.id === 'dragon3d',
     guardHits: 0,
     banked: false,
     leftSafeZone: false,
     age: 0,
     trail: []
   };
+
+  if (dragonShots > 0) {
+    dragonShots--;
+  }
 
   wildActive = false;
   hasFiredThisStage = true;
@@ -1411,7 +1510,8 @@ canvas.addEventListener('pointerup', () => {
   curCol = nxtCol;
   pickSmartColors(false);
   sfx.playLaunch(launcher.powerMul > 1.18);
-  spawnBurst(s.x, s.y - 14, '#ffe082', 8, 0.65);
+  spawnBurst(s.x, s.y - 14, launcher.id === 'dragon3d' ? '#ff9900' : '#ffe082', 10, 0.75);
+  saveProgress();
   syncHud();
 });
 
@@ -1466,14 +1566,98 @@ btnAudio.addEventListener('click', () => {
   uiAudioIcon.textContent = on ? '🔊' : '🔇';
 });
 
+btnDragonFury.addEventListener('click', () => {
+  sfx.unlock();
+  if (won || lost) return;
+  if (coins >= 60) {
+    coins -= 60;
+    dragonShots += 3;
+    saveProgress();
+    sfx.playJackpot();
+    triggerFlash('#ffaa00', 0.3);
+    spawnBurst(slingPos().x, slingPos().y - 10, '#ffb703', 24, 1.2);
+    spawnPopup(W / 2, slingPos().y - 64, '🐉 +3 DRAGON AMMO LOADED!', '#ffe066', true);
+    syncHud();
+  } else {
+    sfx.playSwap();
+    spawnPopup(
+      W / 2,
+      slingPos().y - 56,
+      `Need 60 🪙 for +3 Dragon! (Fury ${dragonCharge}/${DRAGON_FURY_MAX})`,
+      '#ff8fa3'
+    );
+  }
+});
+
 btnLauncher.addEventListener('click', () => {
   sfx.unlock();
-  sfx.playSwap();
-  launcherIdx = (launcherIdx + 1) % LAUNCHERS.length;
-  saveProgress();
-  syncHud();
-  const l = LAUNCHERS[launcherIdx];
-  spawnPopup(W / 2, slingPos().y - 56, `${l.icon} ${l.name}: ${l.perk}`, '#ffe066', true);
+  if (dragonShots > 0) {
+    sfx.playSwap();
+    spawnPopup(W / 2, slingPos().y - 56, `🐉 SUPER DRAGON ACTIVE (${dragonShots} shots left)!`, '#ffe066', true);
+    return;
+  }
+
+  const nowMs = performance.now();
+  // Confirm 2nd-tap early Coin unlock if user just previewed a locked weapon!
+  if (pendingUnlockIdx >= 0 && nowMs < pendingUnlockUntil) {
+    const target = BASE_LAUNCHERS[pendingUnlockIdx];
+    if (coins >= target.unlockCoins) {
+      coins -= target.unlockCoins;
+      unlockedLaunchers.push(target.id);
+      launcherIdx = pendingUnlockIdx;
+      pendingUnlockIdx = -1;
+      saveProgress();
+      sfx.playJackpot();
+      syncHud();
+      spawnPopup(W / 2, slingPos().y - 58, `🔓 ${target.name.toUpperCase()} UNLOCKED!`, '#ffe066', true);
+      return;
+    }
+    // Not enough coins — advance past locked weapon back to next unlocked weapon
+    const nextIdx = (pendingUnlockIdx + 1) % BASE_LAUNCHERS.length;
+    pendingUnlockIdx = -1;
+    if (isLauncherUnlocked(nextIdx)) {
+      launcherIdx = nextIdx;
+      saveProgress();
+      sfx.playSwap();
+      syncHud();
+      const eq = BASE_LAUNCHERS[launcherIdx];
+      spawnPopup(W / 2, slingPos().y - 56, `${eq.icon} ${eq.name}: ${eq.perk}`, '#ffe066', true);
+      return;
+    }
+  }
+
+  const candidateIdx = (launcherIdx + 1) % BASE_LAUNCHERS.length;
+  if (isLauncherUnlocked(candidateIdx)) {
+    pendingUnlockIdx = -1;
+    launcherIdx = candidateIdx;
+    saveProgress();
+    sfx.playSwap();
+    syncHud();
+    const l = BASE_LAUNCHERS[launcherIdx];
+    spawnPopup(W / 2, slingPos().y - 56, `${l.icon} ${l.name}: ${l.perk}`, '#ffe066', true);
+  } else {
+    const locked = BASE_LAUNCHERS[candidateIdx];
+    pendingUnlockIdx = candidateIdx;
+    pendingUnlockUntil = nowMs + 3600;
+    sfx.playSwap();
+    if (coins >= locked.unlockCoins) {
+      spawnPopup(
+        W / 2,
+        slingPos().y - 58,
+        `🔒 ${locked.name} (Lv ${locked.unlockLvl}) • Tap again: Buy ${locked.unlockCoins} 🪙!`,
+        '#ffe066',
+        true
+      );
+    } else {
+      spawnPopup(
+        W / 2,
+        slingPos().y - 58,
+        `🔒 ${locked.name}: Unlocks Free at Lv ${locked.unlockLvl} (or ${locked.unlockCoins} 🪙)`,
+        '#9be8ff',
+        true
+      );
+    }
+  }
 });
 
 btnSlow.addEventListener('click', () => {
@@ -1782,7 +1966,7 @@ function drawPongPaddlesAndFloatPegs() {
 }
 
 function drawCartoonLauncher(s, aimAngle, pullX, pullY, now) {
-  const l = LAUNCHERS[launcherIdx];
+  const l = getActiveLauncher();
   const oR = orbR();
 
   if (l.use3D) {
@@ -2204,12 +2388,12 @@ function frame(now) {
           phaseActive = false;
           shotHitCoreDirect = true;
           streak++;
-          const launcher = LAUNCHERS[launcherIdx];
           const trickMul = shot.scooped ? 1.75 : shot.banked ? 1.65 : 1;
           const wildMul = shot.wild ? 1.35 : 1;
-          const critDmg = Math.round(34 * launcher.powerMul * trickMul * wildMul * (streak >= 3 ? 1.35 : 1));
+          const critDmg = Math.round(34 * (shot.powerMul || 1) * trickMul * wildMul * (streak >= 3 ? 1.35 : 1));
           bossHp = Math.max(0, bossHp - critDmg);
           score += critDmg * 60;
+          if (!shot.isDragonShot) addDragonFury(2);
 
           threeLayer.triggerBossHit();
           sfx.playExplosion();
@@ -2389,7 +2573,7 @@ function frame(now) {
   }
 
   // --- Render Frame ---
-  const launcher = LAUNCHERS[launcherIdx];
+  const launcher = getActiveLauncher();
   const world = WORLDS[worldIdx];
 
   let aimAngle = 0;

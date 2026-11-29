@@ -92,11 +92,29 @@
         </div>
       </div>
 
+      <!-- Super Dragon Ultimate Charge Meter + Instant +3 Ammo Pack Button -->
+      <button
+        id="btn-dragon-fury"
+        class="dragon-fury-btn"
+        type="button"
+        title="Fill Dragon Fury via matches/combos, or tap to buy +3 Dragon Shots (60 Coins)!"
+      >
+        <div class="dragon-fury-top">
+          <span class="dragon-fury-icon">🐉</span>
+          <span id="ui-dragon-status" class="dragon-fury-status">0/5</span>
+        </div>
+        <div class="dragon-fury-bar">
+          <div id="ui-dragon-fill" class="dragon-fury-fill" style="width: 0%"></div>
+        </div>
+        <span id="ui-dragon-sub" class="dragon-fury-sub">+3 (60🪙)</span>
+      </button>
+
       <!-- Clean Mobile Game Bottom Booster & Launcher Tray -->
       <footer class="mobile-bottom-tray">
         <button id="btn-launcher" class="tray-btn is-launcher" type="button">
           <span class="tray-emoji" id="ui-launcher-icon">🏹</span>
           <span class="tray-label" id="ui-launcher-name">Slingshot</span>
+          <span class="tray-badge is-hidden" id="badge-launcher">3</span>
         </button>
 
         <button id="btn-slow" class="tray-btn" type="button">
