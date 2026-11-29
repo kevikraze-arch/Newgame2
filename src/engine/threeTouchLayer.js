@@ -2,27 +2,34 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { loadGLBFromURL } from '../services/meshy.js';
 
-const BOSS_MODELS = [
-  { url: './models/core_clockwork_drake.glb', mat: null },
-  {
-    url: './models/core_abyssal_kraken.glb',
-    mat: new THREE.MeshPhysicalMaterial({
-      color: 0x16b8a6,
-      metalness: 0.55,
-      roughness: 0.24,
-      clearcoat: 0.9
-    })
-  },
-  {
-    url: './models/core_obsidian_kitsune.glb',
-    mat: new THREE.MeshPhysicalMaterial({
-      color: 0xd9385a,
-      metalness: 0.48,
-      roughness: 0.25,
-      clearcoat: 0.9
-    })
-  },
-  { url: './models/core_clockwork_drake.glb', mat: null }
+const MODEL_URLS = {
+  drake: './models/core_clockwork_drake.glb',
+  kraken: './models/core_abyssal_kraken.glb',
+  kitsune: './models/core_obsidian_kitsune.glb'
+};
+
+// 10 World-Matched 3D Boss Relic Configurations (reusing 3 cached GLBs for instant mobile performance!)
+const WORLD_BOSS_THEMES = [
+  // 0: Olympus Clouds — Ivory & Gold Marble Relic
+  { model: 'drake', color: 0xffe49c, metalness: 0.62, roughness: 0.24 },
+  // 1: Celestial Fresco — Renaissance Gilt Bronze Relic
+  { model: 'kitsune', color: 0xe89b3c, metalness: 0.68, roughness: 0.26 },
+  // 2: Sunken Atlantis — Bioluminescent Sea-Glass Kraken
+  { model: 'kraken', color: 0x22d3ee, metalness: 0.52, roughness: 0.2 },
+  // 3: Coral Lagoon — Tropical Emerald Kraken
+  { model: 'kraken', color: 0x16b8a6, metalness: 0.55, roughness: 0.24 },
+  // 4: Nebula Cosmos — Astral Amethyst Relic
+  { model: 'kitsune', color: 0xc084fc, metalness: 0.6, roughness: 0.18 },
+  // 5: Starforge Eclipse — Original Brass Clockwork Drake
+  { model: 'drake', color: null, metalness: 0.7, roughness: 0.22 },
+  // 6: Hades Underworld — Obsidian & Crimson Kitsune
+  { model: 'kitsune', color: 0xe11d48, metalness: 0.52, roughness: 0.24 },
+  // 7: Dragon Treasury — Molten Gold Dragon Core
+  { model: 'drake', color: 0xfbbf24, metalness: 0.8, roughness: 0.18 },
+  // 8: Sky Citadel — Original Clockwork Drake
+  { model: 'drake', color: null, metalness: 0.7, roughness: 0.22 },
+  // 9: Sakura Shrine — Rose-Jade Kitsune
+  { model: 'kitsune', color: 0xf472b6, metalness: 0.46, roughness: 0.26 }
 ];
 
 export class ThreeTouchLayer {
@@ -31,12 +38,12 @@ export class ThreeTouchLayer {
     this.w = container.clientWidth || 380;
     this.h = container.clientHeight || 720;
 
-    this.renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(this.w, this.h);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.06;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -54,7 +61,6 @@ export class ThreeTouchLayer {
     );
     this.camera.position.set(0, 0, 300);
 
-    // Crisp Cartoon-3D Toy Lighting
     const key = new THREE.DirectionalLight(0xfff5db, 2.2);
     key.position.set(-120, 180, 260);
     const fill = new THREE.DirectionalLight(0x8cd6ff, 1.1);
@@ -66,14 +72,13 @@ export class ThreeTouchLayer {
     this.cannonAnchor = new THREE.Group();
     this.scene.add(this.bossAnchor, this.cannonAnchor);
 
-    // Procedural toy fallback while GLB streams in
     const fallbackCore = new THREE.Mesh(
       new THREE.IcosahedronGeometry(1, 1),
       new THREE.MeshPhysicalMaterial({ color: 0xf5a623, metalness: 0.75, roughness: 0.22 })
     );
     this.bossAnchor.add(fallbackCore);
 
-    this.loadedBosses = new Map();
+    this.baseModels = new Map();
     this.dragonCannon = null;
     this.currentWorldIdx = 0;
     this.hitPulse = 0;
@@ -82,16 +87,11 @@ export class ThreeTouchLayer {
   }
 
   preload() {
-    BOSS_MODELS.forEach((cfg, idx) => {
-      loadGLBFromURL(cfg.url, 1.0)
+    Object.entries(MODEL_URLS).forEach(([key, url]) => {
+      loadGLBFromURL(url, 1.0)
         .then((group) => {
-          if (cfg.mat) {
-            group.traverse((ch) => {
-              if (ch.isMesh) ch.material = cfg.mat;
-            });
-          }
-          this.loadedBosses.set(idx, group);
-          if (this.currentWorldIdx === idx) this.setWorld(idx);
+          this.baseModels.set(key, group);
+          this.setWorld(this.currentWorldIdx);
         })
         .catch(() => {});
     });
@@ -106,11 +106,25 @@ export class ThreeTouchLayer {
   }
 
   setWorld(worldIdx) {
-    this.currentWorldIdx = worldIdx % BOSS_MODELS.length;
-    if (this.loadedBosses.has(this.currentWorldIdx)) {
-      this.bossAnchor.clear();
-      this.bossAnchor.add(this.loadedBosses.get(this.currentWorldIdx).clone(true));
+    this.currentWorldIdx = worldIdx % WORLD_BOSS_THEMES.length;
+    const cfg = WORLD_BOSS_THEMES[this.currentWorldIdx];
+    const base = this.baseModels.get(cfg.model);
+    if (!base) return;
+
+    const inst = base.clone(true);
+    if (cfg.color !== null) {
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: cfg.color,
+        metalness: cfg.metalness,
+        roughness: cfg.roughness,
+        clearcoat: 0.88
+      });
+      inst.traverse((ch) => {
+        if (ch.isMesh) ch.material = mat;
+      });
     }
+    this.bossAnchor.clear();
+    this.bossAnchor.add(inst);
   }
 
   triggerBossHit() {
@@ -144,7 +158,6 @@ export class ThreeTouchLayer {
   }) {
     if (this.hitPulse > 0) this.hitPulse = Math.max(0, this.hitPulse - dt * 4.5);
 
-    // Sync 3D Boss Core to exact pixel center of 2D arena
     this.bossAnchor.visible = !won;
     this.bossAnchor.position.set(coreX - this.w / 2, this.h / 2 - coreY, 0);
     const pulseScale = 1 + this.hitPulse * 0.14;
@@ -152,7 +165,6 @@ export class ThreeTouchLayer {
     this.bossAnchor.rotation.y = elapsed * 0.65;
     this.bossAnchor.rotation.x = Math.sin(elapsed * 1.1) * 0.16;
 
-    // Sync 3D Dragonmaw Cannon when selected
     this.cannonAnchor.visible = Boolean(show3DCannon && this.dragonCannon && !won);
     if (this.cannonAnchor.visible) {
       this.cannonAnchor.position.set(

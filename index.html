@@ -60,13 +60,23 @@
             <span class="coin-dot"></span>
             <span id="ui-coins">250</span>
           </div>
+          <button
+            id="btn-notify"
+            class="round-icon-btn"
+            type="button"
+            aria-label="Enable Bonus Alerts"
+            title="Enable Device Alerts (+100 Bonus Coins!)"
+          >
+            <span id="ui-notify-icon">🔔</span>
+            <span id="ui-notify-dot" class="notify-dot"></span>
+          </button>
           <button id="btn-audio" class="round-icon-btn" type="button" aria-label="Toggle Sound">
             <span id="ui-audio-icon">🔊</span>
           </button>
         </div>
       </header>
 
-      <!-- Secondary Status Strip: Lives (Hearts), Hot Streak Meter & Sky-Drop Timer -->
+      <!-- Secondary Status Strip: Lives (Hearts), Hot Streak, Tune Switcher & Sky-Drop Timer -->
       <div class="status-strip">
         <div class="status-chip" id="ui-hearts" title="Deflected shots or Cluster Overload cost a Heart!">
           ❤️❤️❤️
@@ -74,8 +84,11 @@
         <div class="status-chip is-streak" id="ui-streak">
           STREAK x0
         </div>
+        <button class="status-chip is-btn" id="btn-tune" type="button" title="Tap to switch catchy Realm Tune!">
+          🎵 Olympus
+        </button>
         <div class="status-chip" id="ui-drop-timer">
-          ☄️ DROP: 3
+          🎯 WARMUP
         </div>
       </div>
 

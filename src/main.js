@@ -1,6 +1,7 @@
 import './style.css';
 import { ThreeTouchLayer } from './engine/threeTouchLayer.js';
 import { sfx } from './audio/synth.js';
+import { RetentionNotifier } from './services/notifications.js';
 
 // --- DOM Elements ---
 const shell = document.getElementById('game-shell');
@@ -21,7 +22,10 @@ const uiStreak = document.getElementById('ui-streak');
 const uiDropTimer = document.getElementById('ui-drop-timer');
 
 const btnStageCycle = document.getElementById('btn-stage-cycle');
+const btnNotify = document.getElementById('btn-notify');
+const uiNotifyDot = document.getElementById('ui-notify-dot');
 const btnAudio = document.getElementById('btn-audio');
+const btnTune = document.getElementById('btn-tune');
 const btnLauncher = document.getElementById('btn-launcher');
 const uiLauncherIcon = document.getElementById('ui-launcher-icon');
 const uiLauncherName = document.getElementById('ui-launcher-name');
@@ -51,17 +55,37 @@ const BALL_STYLES = [
   { name: 'Grape Berry', hi: '#d975ff', mid: '#9917e6', dark: '#470473', stroke: '#270142', mold: 'seam' }
 ];
 
+// --- 10 Illustrated Mobile Worlds across 5 Mythic Realms (2 per Realm for fast mobile footprint!) ---
 const WORLDS = [
-  { name: 'SKY CITADEL', bg: './backgrounds/bg_sky_citadel.jpg', bumperHi: '#85f2ff', bumperMid: '#15b2d3', bumperStroke: '#05445e' },
-  { name: 'CORAL LAGOON', bg: './backgrounds/bg_coral_kingdom.jpg', bumperHi: '#ffe680', bumperMid: '#f59e0b', bumperStroke: '#693600' },
-  { name: 'SAKURA SHRINE', bg: './backgrounds/bg_sakura_shrine.jpg', bumperHi: '#ffc2dc', bumperMid: '#ec4899', bumperStroke: '#660d39' },
-  { name: 'DRAGON TREASURY', bg: './backgrounds/bg_dragon_treasury.jpg', bumperHi: '#9effc2', bumperMid: '#10b981', bumperStroke: '#064e3b' }
+  // Realm 1: Olympus & Classical Frescoes
+  { name: 'OLYMPUS CLOUDS', realm: 'olympus', bg: './backgrounds/bg_olympus_clouds.jpg', bumperHi: '#fff099', bumperMid: '#eab308', bumperStroke: '#713f12' },
+  { name: 'CELESTIAL FRESCO', realm: 'olympus', bg: './backgrounds/bg_renaissance_fresco.jpg', bumperHi: '#fed7aa', bumperMid: '#ea580c', bumperStroke: '#7c2d12' },
+  // Realm 2: Deep Undersea Kingdoms
+  { name: 'SUNKEN ATLANTIS', realm: 'undersea', bg: './backgrounds/bg_sunken_atlantis.jpg', bumperHi: '#67e8f9', bumperMid: '#0891b2', bumperStroke: '#164e63' },
+  { name: 'CORAL LAGOON', realm: 'undersea', bg: './backgrounds/bg_coral_kingdom.jpg', bumperHi: '#ffe680', bumperMid: '#f59e0b', bumperStroke: '#693600' },
+  // Realm 3: Cosmic Outer Space
+  { name: 'NEBULA COSMOS', realm: 'space', bg: './backgrounds/bg_nebula_cosmos.jpg', bumperHi: '#e879f9', bumperMid: '#9333ea', bumperStroke: '#3b0764' },
+  { name: 'STARFORGE ECLIPSE', realm: 'space', bg: './backgrounds/bg_starforge_station.jpg', bumperHi: '#fde047', bumperMid: '#ca8a04', bumperStroke: '#422006' },
+  // Realm 4: Mythic Underworld
+  { name: 'HADES UNDERWORLD', realm: 'underworld', bg: './backgrounds/bg_hades_underworld.jpg', bumperHi: '#5eead4', bumperMid: '#0d9488', bumperStroke: '#134e4a' },
+  { name: 'DRAGON TREASURY', realm: 'underworld', bg: './backgrounds/bg_dragon_treasury.jpg', bumperHi: '#fda4af', bumperMid: '#e11d48', bumperStroke: '#881337' },
+  // Realm 5: Enchanted Skies
+  { name: 'SKY CITADEL', realm: 'sky', bg: './backgrounds/bg_sky_citadel.jpg', bumperHi: '#85f2ff', bumperMid: '#15b2d3', bumperStroke: '#05445e' },
+  { name: 'SAKURA SHRINE', realm: 'sky', bg: './backgrounds/bg_sakura_shrine.jpg', bumperHi: '#ffc2dc', bumperMid: '#ec4899', bumperStroke: '#660d39' }
 ];
 
-WORLDS.forEach((w) => {
-  const img = new Image();
-  img.src = w.bg;
-});
+const preloadedBgs = new Set();
+function preloadWorldAssets(wIdx) {
+  [wIdx, (wIdx + 1) % WORLDS.length, (wIdx + 2) % WORLDS.length].forEach((idx) => {
+    const url = WORLDS[idx].bg;
+    if (!preloadedBgs.has(url)) {
+      preloadedBgs.add(url);
+      const img = new Image();
+      img.src = url;
+    }
+  });
+}
+preloadWorldAssets(0);
 
 // --- RPG Launchers (Balanced Power, Speed, Sight & Layer-Smash Perks) ---
 const LAUNCHERS = [
@@ -144,11 +168,26 @@ const coreR = () => 35 * S;
 const orbR = () => 14.1 * S;
 const dangerR = () => Math.min((slingPos().y - corePos().y) - 50 * S, 150 * S);
 
-// --- Game State ---
-let level = 1;
+// --- Game State & Persistent Mobile Save ---
+const SAVE_KEY = 'astra_sling_save_v2';
+
+function loadSavedState() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+const saved = loadSavedState();
+
+let level = saved?.level >= 1 ? saved.level : 1;
 let worldIdx = 0;
-let launcherIdx = 0;
-let coins = 250;
+let launcherIdx = saved?.launcherIdx >= 0 ? saved.launcherIdx % LAUNCHERS.length : 0;
+let coins = typeof saved?.coins === 'number' ? saved.coins : 250;
+let notifBonusClaimed = Boolean(saved?.notifBonusClaimed);
+let manualTuneOverride = false;
 let score = 0;
 let moves = 16;
 let lives = 3;
@@ -184,10 +223,27 @@ let turnSettleTimer = 0;
 let slideCheckTimer = 0;
 let zeroMovesTimer = 0;
 
-let boosters = { slow: 2, phase: 2, wild: 2 };
+let boosters = saved?.boosters || { slow: 2, phase: 2, wild: 2 };
 let slowTimer = 0;
 let phaseActive = false;
 let wildActive = false;
+
+function saveProgress(overrideLevel = level) {
+  try {
+    localStorage.setItem(
+      SAVE_KEY,
+      JSON.stringify({
+        level: overrideLevel,
+        coins,
+        boosters,
+        launcherIdx,
+        notifBonusClaimed
+      })
+    );
+  } catch {
+    // Ignore storage quota errors in private browsing
+  }
+}
 
 // VFX State
 let particles = [];
@@ -199,6 +255,28 @@ let hitStop = 0;
 let recoil = 0;
 let gearSpin = 0;
 let screenFlash = { color: '#ffffff', alpha: 0 };
+
+// Mobile Device Notifications & Come-Back Rewards
+const notifier = new RetentionNotifier({
+  onRewardClaimed: (rewardCoins) => {
+    coins += rewardCoins;
+    saveProgress();
+    sfx.playJackpot();
+    syncHud();
+    spawnPopup(W / 2, corePos().y - 20, `🎁 WELCOME BACK! +${rewardCoins} 🪙`, '#ffe066', true);
+  },
+  onToast: (msg, col = '#ffe066') => {
+    spawnPopup(W / 2, corePos().y + 56, msg, col, true);
+  }
+});
+
+notifier.init().then(() => syncHud());
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    notifier.scheduleComebackReminder({ level, streak });
+  }
+});
 
 function triggerFlash(color = '#ffffff', alpha = 0.42) {
   screenFlash = { color, alpha };
@@ -249,8 +327,8 @@ function getOutermostOrbEdge() {
 const TOTAL_CAMPAIGN_LEVELS = 100;
 
 function buildLevelSpec(lvl) {
-  // Worlds rotate every 3 levels so players enjoy fresh scenery while completing mini-arcs
-  const wIdx = Math.floor((lvl - 1) / 3) % WORLDS.length;
+  // Rotate across all 10 Mythic Worlds every 2 stages (Olympus -> Fresco -> Atlantis -> Coral -> Nebula -> Starforge -> Hades -> Dragon -> Sky -> Sakura!)
+  const wIdx = Math.floor((lvl - 1) / 2) % WORLDS.length;
   const cycle = (lvl - 1) % 5; // 0:Flow, 1:Flow+, 2:Skill, 3:HardSpike, 4:PinataBoss
 
   const isPinata = cycle === 4 && lvl >= 5;
@@ -347,7 +425,7 @@ function buildLevelSpec(lvl) {
   };
 }
 
-let spec = buildLevelSpec(1);
+let spec = buildLevelSpec(level);
 
 function getShieldPct() {
   return Math.max(0, Math.min(100, Math.round((bossHp / maxBossHp) * 100)));
@@ -367,6 +445,10 @@ function syncHud() {
   uiShieldText.textContent = bossHp <= 0 ? 'SHATTERED!' : `BOSS ${pct}% (${orbs.length} ORBS)`;
   uiCoins.textContent = `${coins}`;
 
+  const alertsActive = notifier.isGranted();
+  btnNotify.classList.toggle('is-enabled', alertsActive);
+  uiNotifyDot.classList.toggle('is-hidden', alertsActive || notifBonusClaimed);
+
   uiHearts.textContent = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
 
   const isFever = streak >= 3;
@@ -374,6 +456,11 @@ function syncHud() {
   feverAura.classList.toggle('is-active', isFever);
   uiStreak.classList.toggle('is-fever', isFever);
   uiStreak.textContent = isFever ? `🔥 FEVER x${streak}!` : `STREAK x${streak}`;
+
+  const curTrack = sfx.getCurrentTrack();
+  const shortTune = curTrack.name.split(' ').slice(0, 2).join(' ');
+  btnTune.textContent = `🎵 ${shortTune.replace(/^[^\w]+/, '')}`;
+
   uiDropTimer.textContent = spec.dropEvery > 0 ? `☄️ DROP: ${shotsUntilDrop}` : '🎯 WARMUP';
 
   badgeSlow.textContent = `${boosters.slow}`;
@@ -434,8 +521,13 @@ function initLevel(lvl) {
   spec = buildLevelSpec(level);
   worldIdx = spec.wIdx;
 
+  preloadWorldAssets(worldIdx);
   bgLayer.style.backgroundImage = `url('${WORLDS[worldIdx].bg}')`;
   threeLayer.setWorld(worldIdx);
+  if (!manualTuneOverride) {
+    sfx.setRealm(WORLDS[worldIdx].realm);
+  }
+  saveProgress(level);
   winModal.classList.add('is-hidden');
   btnContinueMoves.classList.add('is-hidden');
 
@@ -973,6 +1065,7 @@ function triggerVictory() {
   const coinReward = 45 + stars * 25 + streak * 10;
   coins += coinReward;
   score += moves * 350;
+  saveProgress(level + 1);
   syncHud();
 
   sfx.playVictory();
@@ -1110,7 +1203,33 @@ function swapColors() {
 btnStageCycle.addEventListener('click', () => {
   sfx.unlock();
   sfx.playSwap();
+  manualTuneOverride = false;
   initLevel(level + 1);
+});
+
+btnNotify.addEventListener('click', async () => {
+  sfx.unlock();
+  const res = await notifier.requestAndEnable(level);
+  if ((res.granted || res.reason === 'unsupported') && !notifBonusClaimed) {
+    notifBonusClaimed = true;
+    coins += 100;
+    saveProgress();
+    sfx.playJackpot();
+    spawnPopup(W / 2, corePos().y - 16, '🔔 ALERTS ON! +100 🪙 BONUS!', '#ffe066', true);
+  } else if (res.alreadyGranted) {
+    sfx.playBooster();
+    spawnPopup(W / 2, corePos().y - 16, '📲 Test Alert Sent to Phone!', '#85f2ff', true);
+  }
+  syncHud();
+});
+
+btnTune.addEventListener('click', () => {
+  sfx.unlock();
+  manualTuneOverride = true;
+  const trk = sfx.cycleTrack();
+  sfx.playSwap();
+  syncHud();
+  spawnPopup(W / 2, corePos().y + 52, `🎵 Tune: ${trk.name}`, '#9be8ff', true);
 });
 
 btnAudio.addEventListener('click', () => {
@@ -1122,6 +1241,7 @@ btnLauncher.addEventListener('click', () => {
   sfx.unlock();
   sfx.playSwap();
   launcherIdx = (launcherIdx + 1) % LAUNCHERS.length;
+  saveProgress();
   syncHud();
   const l = LAUNCHERS[launcherIdx];
   spawnPopup(W / 2, slingPos().y - 56, `${l.icon} ${l.name}: ${l.perk}`, '#ffe066', true);
@@ -1214,6 +1334,7 @@ btnContinueMoves.addEventListener('click', () => {
 
 btnNextLevel.addEventListener('click', () => {
   sfx.unlock();
+  if (!lost) manualTuneOverride = false;
   initLevel(lost ? level : level + 1);
 });
 
@@ -1567,7 +1688,7 @@ function drawCartoonLauncher(s, aimAngle, pullX, pullY, now) {
 // ============================================================================
 // MAIN PHYSICS & RENDER LOOP
 // ============================================================================
-initLevel(1);
+initLevel(level);
 let lastTime = performance.now();
 
 function frame(now) {
