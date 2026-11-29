@@ -241,64 +241,87 @@ function getOutermostOrbEdge() {
 }
 
 /**
- * True Challenging 100+ Level Progression Curve:
- * - Boss HP scales significantly so you MUST clear armor rings & land direct Core Weak-Spot hits!
- * - Bank-Shot Fortress stages place an unbreakable Bottom Iron Shield so random straight shots FAIL!
- * - Zero pre-matched 3s on spawn; Special Orbs spawn buried in Layer 0 so you must dig to earn them!
+ * 100-Level Sawtooth Mobile Progression Curve (+ 101+ Master League):
+ * - Lv 1-3: Smooth onboarding (3-4 colors, 1-2 gentle guards, zero sky-drops/blockers, friendly Boss HP)
+ * - Lv 4-10: Unlocks 1 mechanic at a time (Lv4 Sky-Drops, Lv5 Pinata Boss, Lv6 Frost, Lv7 Pong Bats, Lv8 Orbit, Lv9 Bank Puzzle, Lv10 Key Boss)
+ * - Lv 11-100: 5-level Sawtooth wave (Flow -> Flow -> Skill -> Hard Spike / Bank Fortress -> Pinata Boss)
  */
+const TOTAL_CAMPAIGN_LEVELS = 100;
+
 function buildLevelSpec(lvl) {
-  const wIdx = (lvl - 1) % WORLDS.length;
-  const cycle = (lvl - 1) % 5; // 0:Intro, 1:BankPuzzle, 2:Orbiting, 3:BossFortress, 4:PinataChaos
+  // Worlds rotate every 3 levels so players enjoy fresh scenery while completing mini-arcs
+  const wIdx = Math.floor((lvl - 1) / 3) % WORLDS.length;
+  const cycle = (lvl - 1) % 5; // 0:Flow, 1:Flow+, 2:Skill, 3:HardSpike, 4:PinataBoss
+
   const isPinata = cycle === 4 && lvl >= 5;
-  const isBankStage = lvl === 2 || cycle === 1 || (lvl >= 6 && cycle === 3);
+  // Friendly Pong Bats debut on Lv 7; Bank-Shot Iron Shield puzzles start at Lv 9 (every x4/x9 spike stage!)
+  const isBankStage = lvl >= 9 && cycle === 3;
+  const hasPaddles = isBankStage || lvl === 7 || (lvl >= 11 && cycle >= 2);
+  const hasFloatPegs = lvl >= 16 && cycle === 2;
 
-  const colorCount = lvl >= 3 ? 5 : 4;
-  const layers = lvl === 1 ? 2 : Math.min(4, 2 + Math.floor((lvl + 1) / 3));
-  const orbCount = lvl === 1 ? 20 : Math.min(42, 20 + lvl * 2);
+  // Colors: 3 colors on Lv 1-2 for instant readability, 4 colors Lv 3-11, 5 colors Lv 12+
+  const colorCount = lvl <= 2 ? 3 : lvl < 12 ? 4 : 5;
 
-  // Tight, meaningful move budgets so random spam runs out of moves!
-  const maxMoves = isPinata ? 18 : Math.max(13, 18 - Math.floor(lvl / 8));
+  // Concentric ball layers: 1-2 early, 3 mid-game, 4 deep rings late-game
+  const layers = lvl === 1 ? 1 : lvl <= 5 ? 2 : lvl <= 15 ? 3 : Math.min(4, 3 + Math.floor((lvl - 10) / 12));
+  const orbCount =
+    lvl === 1
+      ? 11
+      : lvl === 2
+        ? 15
+        : lvl === 3
+          ? 18
+          : Math.min(42, Math.round(17 + lvl * 0.85 + (cycle === 3 ? 3 : 0)));
 
-  // Boss HP scales steeply: matches chip armor, while carving a tunnel & hitting the bare 3D Boss Core deals HUGE critical damage!
-  const bossMaxHp = isPinata
-    ? 140 + lvl * 12
-    : Math.round(115 + (lvl - 1) * 24 + Math.max(0, lvl - 5) * 14);
+  // Generous moves early (18-20), tightening gradually to 13-15 in late campaign
+  const maxMoves = isPinata ? 18 : lvl <= 4 ? 18 : Math.max(13, 18 - Math.floor(lvl / 18));
 
-  // Orbiting settled ball cluster from Level 3+
+  // Smooth Boss HP curve: ~2-3 matches/crits on Lv 1-2, scaling steadily across 100 levels
+  let bossMaxHp;
+  if (lvl === 1) bossMaxHp = 48;
+  else if (lvl === 2) bossMaxHp = 68;
+  else if (lvl === 3) bossMaxHp = 86;
+  else if (lvl <= 10) bossMaxHp = 80 + lvl * 11;
+  else bossMaxHp = Math.round(165 + (lvl - 10) * 6.5 + (cycle === 3 ? 25 : 0));
+
+  // Orbiting settled cluster starts gently at Level 8+
   const clusterSpin =
-    lvl >= 3 ? (lvl % 2 === 0 ? -1 : 1) * Math.min(0.55, 0.22 + lvl * 0.032) : 0;
+    lvl >= 8 && (cycle === 2 || lvl >= 18)
+      ? (lvl % 2 === 0 ? -1 : 1) * Math.min(0.52, 0.16 + (lvl - 8) * 0.008)
+      : 0;
 
-  // Moving Side Pong Bats from Level 2+
-  const hasPaddles = lvl >= 2;
-  const hasFloatPegs = lvl >= 4 && lvl % 2 === 0;
+  // Sky-Drops disabled on Lv 1-3 so newcomers learn aiming stress-free!
+  const dropEvery = lvl <= 3 ? 0 : lvl <= 12 ? 4 : Math.max(2, 4 - Math.floor(lvl / 28));
+  const dropCount = lvl < 10 ? 1 : lvl < 30 ? 2 : 3;
 
-  // Sky-drop reinforcements: missed shots accelerate drops!
-  const dropEvery = lvl === 1 ? 4 : Math.max(2, 3 - Math.floor(lvl / 10));
-  const dropCount = lvl >= 7 ? 3 : lvl >= 3 ? 2 : 1;
-
-  // Guard Arms: faster & multi-layered as levels climb, while preserving >=40% open window so skill always wins!
-  const baseSpd = Math.min(1.95, 0.95 + lvl * 0.075);
+  // Guard Arms: 1 slow arm on Lv 1-2 -> 2 gentle arms Lv 3-8 -> Bank / Multi-ring arms Lv 9+
+  const baseSpd = Math.min(1.9, 0.72 + lvl * 0.022);
   const wardDefs = [];
 
-  if (lvl === 1) {
-    wardDefs.push({ ringIdx: 0, arc: 0.46, spd: baseSpd, a: 1.2, iron: false });
-    wardDefs.push({ ringIdx: 0, arc: 0.36, spd: baseSpd, a: 4.3, iron: false });
+  if (lvl <= 2) {
+    wardDefs.push({ ringIdx: 0, arc: lvl === 1 ? 0.35 : 0.4, spd: baseSpd, a: 1.4, iron: false });
+  } else if (lvl <= 8) {
+    wardDefs.push({ ringIdx: 0, arc: 0.38, spd: baseSpd, a: 0.9, iron: false });
+    wardDefs.push({ ringIdx: 0, arc: 0.36, spd: baseSpd, a: 4.04, iron: false });
   } else if (isBankStage) {
-    // Fixed Iron Front Blocker directly between slingshot & Core! Lazy straight shots bounce right back!
-    wardDefs.push({ ringIdx: 0, arc: 0.68, spd: 0, a: Math.PI * 0.5, iron: true });
-    if (lvl >= 4) {
-      wardDefs.push({ ringIdx: 1, arc: 0.38, spd: -baseSpd * 0.9, a: Math.PI * 1.5, iron: false });
+    // Bottom Iron Shield forces side Pong Bat bank shots! Narrower at Lv 9, wider later
+    const ironArc = Math.min(0.64, 0.48 + (lvl - 9) * 0.004);
+    wardDefs.push({ ringIdx: 0, arc: ironArc, spd: 0, a: Math.PI * 0.5, iron: true });
+    if (lvl >= 14) {
+      wardDefs.push({ ringIdx: 1, arc: 0.35, spd: -baseSpd * 0.85, a: Math.PI * 1.5, iron: false });
     }
-  } else if (lvl === 3 || cycle === 2) {
-    wardDefs.push({ ringIdx: 0, arc: 0.42, spd: baseSpd, a: 0.5, iron: false });
-    wardDefs.push({ ringIdx: 0, arc: 0.42, spd: baseSpd, a: 2.6, iron: false });
-    wardDefs.push({ ringIdx: 0, arc: 0.36, spd: baseSpd, a: 4.7, iron: false });
+  } else if (lvl < 13) {
+    wardDefs.push({ ringIdx: 0, arc: 0.4, spd: baseSpd, a: 0.5, iron: false });
+    wardDefs.push({ ringIdx: 0, arc: 0.4, spd: baseSpd, a: 2.6, iron: false });
+    if (cycle >= 2) {
+      wardDefs.push({ ringIdx: 0, arc: 0.34, spd: baseSpd, a: 4.7, iron: false });
+    }
   } else {
-    wardDefs.push({ ringIdx: 0, arc: 0.44, spd: baseSpd, a: 0.8, iron: false });
-    wardDefs.push({ ringIdx: 0, arc: 0.44, spd: baseSpd, a: 3.94, iron: false });
-    wardDefs.push({ ringIdx: 1, arc: 0.38, spd: -baseSpd * 0.88, a: 2.1, iron: false });
-    if (lvl >= 8) {
-      wardDefs.push({ ringIdx: 1, arc: 0.34, spd: -baseSpd * 0.88, a: 5.24, iron: false });
+    wardDefs.push({ ringIdx: 0, arc: 0.42, spd: baseSpd, a: 0.8, iron: false });
+    wardDefs.push({ ringIdx: 0, arc: 0.42, spd: baseSpd, a: 3.94, iron: false });
+    wardDefs.push({ ringIdx: 1, arc: 0.36, spd: -baseSpd * 0.88, a: 2.1, iron: false });
+    if (lvl >= 28 && cycle >= 2) {
+      wardDefs.push({ ringIdx: 1, arc: 0.33, spd: -baseSpd * 0.88, a: 5.24, iron: false });
     }
   }
 
@@ -318,9 +341,9 @@ function buildLevelSpec(lvl) {
     dropEvery,
     dropCount,
     wardDefs,
-    hasKey: lvl >= 3 && wardDefs.some((w) => !w.iron),
-    iceCount: lvl >= 2 && !isPinata ? Math.min(12, 2 + Math.floor(lvl * 0.8)) : 0,
-    stoneCount: lvl >= 5 && !isPinata ? Math.min(5, Math.floor((lvl - 3) / 2)) : 0
+    hasKey: lvl >= 10 && wardDefs.some((w) => !w.iron),
+    iceCount: lvl >= 6 && !isPinata ? Math.min(10, 1 + Math.floor((lvl - 4) * 0.35)) : 0,
+    stoneCount: lvl >= 16 && !isPinata ? Math.min(5, 1 + Math.floor((lvl - 16) / 8)) : 0
   };
 }
 
@@ -334,11 +357,12 @@ function syncHud() {
   uiMoves.textContent = `${moves}`;
   const world = WORLDS[worldIdx];
   const pct = getShieldPct();
+  const lvlTag = level <= TOTAL_CAMPAIGN_LEVELS ? `LV ${level}/${TOTAL_CAMPAIGN_LEVELS}` : `LV ${level}★`;
   uiStageLabel.textContent = spec.isBankStage
-    ? `LV ${level} • BANK-SHOT FORTRESS ▸`
+    ? `${lvlTag} • BANK SHOT ▸`
     : spec.isPinata
-      ? `LV ${level} • PINATA FEVER ▸`
-      : `LV ${level} • ${world.name} ▸`;
+      ? `${lvlTag} • PINATA BOSS ▸`
+      : `${lvlTag} • ${world.name.toUpperCase()} ▸`;
   uiShieldFill.style.width = `${pct}%`;
   uiShieldText.textContent = bossHp <= 0 ? 'SHATTERED!' : `BOSS ${pct}% (${orbs.length} ORBS)`;
   uiCoins.textContent = `${coins}`;
@@ -350,7 +374,7 @@ function syncHud() {
   feverAura.classList.toggle('is-active', isFever);
   uiStreak.classList.toggle('is-fever', isFever);
   uiStreak.textContent = isFever ? `🔥 FEVER x${streak}!` : `STREAK x${streak}`;
-  uiDropTimer.textContent = `☄️ DROP: ${shotsUntilDrop}`;
+  uiDropTimer.textContent = spec.dropEvery > 0 ? `☄️ DROP: ${shotsUntilDrop}` : '🎯 WARMUP';
 
   badgeSlow.textContent = `${boosters.slow}`;
   badgePhase.textContent = `${boosters.phase}`;
@@ -366,33 +390,43 @@ function syncHud() {
 }
 
 /**
- * Picks a color for a newly seeded ball at (x, y) that NEVER creates a pre-existing 3-match!
- * Allows occasional strategic pairs (2 touching) so players have targets to aim for.
+ * Picks a color for a newly seeded ball at (x, y) that NEVER creates a pre-existing 3-match,
+ * while encouraging inviting 2-ball target pairs on early levels so good aim feels rewarding!
  */
 function pickSafeSeedColor(x, y, oR, colorCount, existingOrbs) {
   const neighborReach = oR * 3.15;
   const counts = new Array(colorCount).fill(0);
 
   for (const other of existingOrbs) {
-    if (other.stone || other.jackpot || other.lightning) continue;
+    if (other.stone || other.jackpot || other.lightning || other.col < 0) continue;
     if (Math.hypot(other.x - x, other.y - y) <= neighborReach) {
       counts[other.col] = (counts[other.col] || 0) + 1;
-      // Also check if that neighbor already touches another ball of the same color!
       for (const third of existingOrbs) {
         if (third === other || third.col !== other.col) continue;
         if (Math.hypot(third.x - other.x, third.y - other.y) <= neighborReach) {
-          counts[other.col] += 2; // Forbid completing a 3-chain!
+          counts[other.col] += 2; // Strictly forbid completing a 3-chain!
         }
       }
     }
   }
 
+  const pairColors = [];
   const safeColors = [];
   for (let c = 0; c < colorCount; c++) {
-    if (counts[c] < 2) safeColors.push(c);
+    if (counts[c] < 2) {
+      safeColors.push(c);
+      if (counts[c] === 1) pairColors.push(c);
+    }
   }
-  const pool = safeColors.length > 0 ? safeColors : [0, 1, 2, 3];
-  return pool[Math.floor(Math.random() * pool.length)];
+
+  const pairChance = level <= 5 ? 0.65 : level <= 15 ? 0.45 : 0.28;
+  if (pairColors.length > 0 && Math.random() < pairChance) {
+    return pairColors[Math.floor(Math.random() * pairColors.length)];
+  }
+  if (safeColors.length > 0) {
+    return safeColors[Math.floor(Math.random() * safeColors.length)];
+  }
+  return Math.floor(Math.random() * colorCount);
 }
 
 function initLevel(lvl) {
@@ -453,8 +487,8 @@ function initLevel(lvl) {
       const ox = c.x + Math.cos(a) * ringR;
       const oy = c.y + Math.sin(a) * ringR;
 
-      const isJackpot = layer === 0 && (i === 2 || (spec.isPinata && i % 4 === 0));
-      const isLightning = !isJackpot && layer === 0 && level >= 2 && i === Math.floor(cap / 2);
+      const isJackpot = level >= 2 && layer === 0 && (i === 2 || (spec.isPinata && i % 4 === 0));
+      const isLightning = !isJackpot && layer === 0 && level >= 3 && i === Math.floor(cap / 2);
       const isKey = !isJackpot && !isLightning && spec.hasKey && layer === 1 && i === 3;
       const isStone =
         !isJackpot && !isLightning && !isKey && layer >= 1 && placed < spec.stoneCount * 3 && i % 4 === 1;
@@ -639,13 +673,13 @@ function finishPlayerTurn() {
 
   if (!shotScoredMatch && !shotHitCoreDirect) {
     streak = 0;
-    shotsUntilDrop -= 2;
-  } else {
+    if (spec.dropEvery > 0) shotsUntilDrop -= 2;
+  } else if (spec.dropEvery > 0) {
     shotsUntilDrop -= 1;
   }
 
-  // Only drop new armor balls if the player still has moves left!
-  if (shotsUntilDrop <= 0 && bossHp > 0 && moves > 0) {
+  // Only drop new armor balls when sky-drops are active & player still has moves left!
+  if (spec.dropEvery > 0 && shotsUntilDrop <= 0 && bossHp > 0 && moves > 0) {
     shotsUntilDrop = spec.dropEvery;
     spawnSkyDropBalls(spec.dropCount);
   }
