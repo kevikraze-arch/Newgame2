@@ -2,195 +2,112 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Astra Sling — Relic Forge 3D</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Astra Sling</title>
     <link rel="icon" type="image/jpeg" href="./icon.jpg" />
     <link rel="apple-touch-icon" href="./icon.jpg" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <meta name="theme-color" content="#07090f" />
+    <meta name="theme-color" content="#0d1b38" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
-      content="Play three original 3D tactile puzzle-physics games — Astra Sling, Clockwork Cubed, and Prism Forge — with live Meshy 3D asset integration."
+      content="Astra Sling — Curve cartoon 3D orbs through orbital gravity around rotating 3D Boss Relics!"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@700;800;900&display=swap"
       rel="stylesheet"
     />
   </head>
   <body>
-    <div id="app">
-      <!-- WebGL 3D Stage -->
-      <div id="canvas-stage" aria-label="3D Game Viewport"></div>
+    <main id="game-shell">
+      <!-- Layer 1: Illustrated Cartoon 3D World Background -->
+      <div id="bg-layer" class="bg-layer"></div>
 
-      <!-- Top Navigation & Game Switcher -->
-      <header class="hud-header" id="main-header">
-        <div class="brand-lockup">
-          <h1 class="brand-title">RELIC FORGE</h1>
-          <span class="brand-sub">3D ARCADE LAB</span>
+      <!-- Layer 2: Transparent Three.js WebGL Layer ("A Touch of 3D" Boss & 3D Cannon) -->
+      <div id="three-layer" class="three-layer" aria-hidden="true"></div>
+
+      <!-- Layer 3: Retina Cartoon-3D Gameplay Canvas -->
+      <canvas id="game-canvas" class="game-canvas" aria-label="Astra Sling Game Board"></canvas>
+
+      <!-- Clean Mobile Game Top Bar -->
+      <header class="mobile-top-bar">
+        <div class="moves-pill" title="Moves Remaining">
+          <span class="moves-count" id="ui-moves">15</span>
+          <span class="moves-caption">MOVES</span>
         </div>
 
-        <nav class="game-switcher" aria-label="Select 3D Game">
-          <button id="tab-astra" class="game-tab is-active" data-game="astra" type="button">
-            <span class="tab-index">01</span>
-            <span class="tab-name">Astra Sling</span>
-          </button>
-          <button id="tab-cubed" class="game-tab" data-game="cubed" type="button">
-            <span class="tab-index">02</span>
-            <span class="tab-name">Clockwork Cubed</span>
-          </button>
-          <button id="tab-prism" class="game-tab" data-game="prism" type="button">
-            <span class="tab-index">03</span>
-            <span class="tab-name">Prism Forge</span>
-          </button>
-        </nav>
+        <button id="btn-stage-cycle" class="stage-banner" type="button" title="Tap to preview next World">
+          <div class="stage-title-row">
+            <span id="ui-stage-label">LEVEL 1 • SKY CITADEL</span>
+          </div>
+          <div class="shield-track">
+            <div id="ui-shield-fill" class="shield-fill" style="width: 100%"></div>
+            <span id="ui-shield-text" class="shield-text">BOSS 100%</span>
+          </div>
+        </button>
 
-        <div class="header-actions">
-          <button id="btn-audio" class="icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">
-            <span id="audio-label">SFX ON</span>
-          </button>
-          <button id="btn-meshy" class="forge-btn" type="button">
-            <span>Meshy 3D Forge</span>
+        <div class="top-right-cluster">
+          <div class="coin-pill">
+            <span class="coin-dot"></span>
+            <span id="ui-coins">250</span>
+          </div>
+          <button id="btn-audio" class="round-icon-btn" type="button" aria-label="Toggle Sound">
+            <span id="ui-audio-icon">🔊</span>
           </button>
         </div>
       </header>
 
-      <!-- Contextual Stage & Score Strip -->
-      <section class="hud-telemetry" aria-label="Game Telemetry">
-        <div class="level-selector" id="level-selector">
-          <button id="lvl-1" class="lvl-btn is-active" data-level="0" type="button">Stage 1</button>
-          <button id="lvl-2" class="lvl-btn" data-level="1" type="button">Stage 2</button>
-          <button id="lvl-3" class="lvl-btn" data-level="2" type="button">Stage 3</button>
-        </div>
+      <!-- Clean Mobile Game Bottom Booster & Launcher Tray -->
+      <footer class="mobile-bottom-tray">
+        <button id="btn-launcher" class="tray-btn is-launcher" type="button">
+          <span class="tray-emoji" id="ui-launcher-icon">🏹</span>
+          <span class="tray-label" id="ui-launcher-name">Slingshot</span>
+        </button>
 
-        <div class="stats-bar">
-          <div class="stat-block">
-            <span class="stat-label" id="label-primary-stat">MOVES</span>
-            <span class="stat-value" id="val-moves">12</span>
-          </div>
-          <div class="stat-divider"></div>
-          <div class="stat-block">
-            <span class="stat-label" id="label-progress">CORE SHIELD</span>
-            <span class="stat-value is-accent" id="val-progress">100%</span>
-          </div>
-          <div class="stat-divider"></div>
-          <div class="stat-block">
-            <span class="stat-label">SCORE</span>
-            <span class="stat-value" id="val-score">0</span>
-          </div>
-        </div>
+        <button id="btn-slow" class="tray-btn" type="button">
+          <span class="tray-emoji">❄️</span>
+          <span class="tray-label">Freeze</span>
+          <span class="tray-badge" id="badge-slow">2</span>
+        </button>
 
-        <button id="btn-reset" class="ghost-btn" type="button">Reset Stage</button>
-      </section>
+        <button id="btn-phase" class="tray-btn" type="button">
+          <span class="tray-emoji">⚡</span>
+          <span class="tray-label">Pierce</span>
+          <span class="tray-badge" id="badge-phase">2</span>
+        </button>
 
-      <!-- Floating Dynamic Callout / Combo Toast -->
-      <div id="callout-layer" class="callout-layer" aria-live="polite"></div>
+        <button id="btn-wild" class="tray-btn" type="button">
+          <span class="tray-emoji">🌈</span>
+          <span class="tray-label">Rainbow</span>
+          <span class="tray-badge" id="badge-wild">2</span>
+        </button>
 
-      <!-- Victory / Stage Clear Overlay -->
-      <div id="victory-modal" class="victory-modal is-hidden" role="dialog" aria-labelledby="victory-title">
-        <div class="victory-card">
-          <p class="victory-eyebrow" id="victory-eyebrow">STAGE CLEARED</p>
-          <h2 class="victory-title" id="victory-title">Relic Awakened</h2>
-          <p class="victory-summary" id="victory-summary">Chain combos shattered the outer ward.</p>
-          <div class="victory-actions">
-            <button id="btn-replay-stage" class="secondary-btn" type="button">Replay</button>
-            <button id="btn-next-stage" class="primary-btn" type="button">Next Stage</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Game-Specific Tactile Controls & Instructions Footer -->
-      <footer class="hud-footer" id="hud-footer">
-        <div id="game-controls-slot" class="controls-slot"></div>
-        <p id="game-hint-text" class="hint-text">
-          Pull back the crystal sling to bend orbital shots around rotating shields. Tap sling to swap spirit colors.
-        </p>
+        <button id="btn-swap" class="tray-btn is-swap" type="button">
+          <span class="tray-emoji">⇄</span>
+          <span class="tray-label">Swap</span>
+        </button>
       </footer>
 
-      <!-- Meshy 3D API Asset Forge Drawer -->
-      <aside id="meshy-drawer" class="meshy-drawer is-hidden" aria-labelledby="meshy-drawer-title">
-        <div class="drawer-header">
-          <div>
-            <h2 id="meshy-drawer-title" class="drawer-title">Meshy 3D Asset Forge</h2>
-            <p class="drawer-subtitle">Generate custom PBR .GLB sculptures &amp; hot-swap them into live gameplay</p>
+      <!-- Stage Clear Celebration Modal -->
+      <div id="win-modal" class="win-modal is-hidden" role="dialog" aria-labelledby="win-heading">
+        <div class="win-plaque">
+          <div class="win-ribbon" id="win-stars">★ ★ ★</div>
+          <h1 id="win-heading" class="win-heading">VICTORY!</h1>
+          <p id="win-sub" class="win-sub">Boss Core Shattered • +115 Coins</p>
+          <div class="win-score-box">
+            <span class="win-score-lbl">STAGE SCORE</span>
+            <span id="win-score-val" class="win-score-val">4,850</span>
           </div>
-          <button id="btn-close-meshy" class="icon-btn" type="button" aria-label="Close Drawer">Close</button>
+          <button id="btn-next-level" class="big-play-btn" type="button">NEXT LEVEL ▸</button>
         </div>
-
-        <div class="drawer-body">
-          <div class="field-group">
-            <label for="meshy-api-key" class="field-label">Meshy API Key (<code>msy_...</code>)</label>
-            <input
-              id="meshy-api-key"
-              class="text-input"
-              type="password"
-              placeholder="Paste your Meshy API key..."
-              autocomplete="off"
-            />
-          </div>
-
-          <div class="field-group">
-            <label for="meshy-target-game" class="field-label">Target 3D Slot</label>
-            <select id="meshy-target-game" class="select-input">
-              <option value="astra">01 Astra Sling — Central Boss Relic Core</option>
-              <option value="cubed">02 Clockwork Cubed — Hero &amp; Boss Figurine</option>
-              <option value="prism">03 Prism Forge — Centerpiece Crystal Statue</option>
-            </select>
-          </div>
-
-          <div class="field-group">
-            <span class="field-label">1-Tap Art Direction Presets</span>
-            <div class="preset-chips" id="meshy-presets">
-              <button type="button" class="chip-btn" data-target="astra" data-prompt="Ornate gilded clockwork dragon relic sphere with glowing amber crystal heart, stylized luxury mobile game 3D asset, high detail PBR">
-                Clockwork Dragon Core
-              </button>
-              <button type="button" class="chip-btn" data-target="astra" data-prompt="Ancient obsidian kitsune mask guardian totem with glowing jade runes and gold filigree, stylized 3D game relic">
-                Obsidian Kitsune Relic
-              </button>
-              <button type="button" class="chip-btn" data-target="cubed" data-prompt="Miniature armored golden paladin knight chess figurine with visor and shield, stylized tabletop toy PBR 3D">
-                Golden Paladin Figurine
-              </button>
-              <button type="button" class="chip-btn" data-target="prism" data-prompt="Mythic celestial phoenix sculpture carved from translucent faceted quartz crystal and brushed brass, game centerpiece">
-                Crystal Phoenix Statue
-              </button>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <label for="meshy-prompt" class="field-label">3D Sculpture Prompt</label>
-            <textarea
-              id="meshy-prompt"
-              class="textarea-input"
-              rows="3"
-            >Ornate gilded clockwork dragon relic sphere with glowing amber crystal heart, stylized luxury mobile game 3D asset, high detail PBR</textarea>
-          </div>
-
-          <button id="btn-generate-meshy" class="primary-btn full-width" type="button">
-            Generate 3D Model via Meshy API
-          </button>
-
-          <div id="meshy-status-box" class="status-box is-hidden">
-            <div class="status-row">
-              <span id="meshy-status-text">Initializing task...</span>
-              <span id="meshy-progress-pct" class="mono-text">0%</span>
-            </div>
-            <div class="progress-track">
-              <div id="meshy-progress-fill" class="progress-fill" style="width: 0%"></div>
-            </div>
-          </div>
-
-          <div class="divider-line"></div>
-
-          <div class="field-group">
-            <label for="custom-glb-file" class="field-label">Or Hot-Swap Local <code>.glb</code> Model Immediately</label>
-            <input id="custom-glb-file" class="file-input" type="file" accept=".glb,.gltf" />
-          </div>
-        </div>
-      </aside>
-    </div>
+      </div>
+    </main>
 
     <script type="module" src="/src/main.js"></script>
   </body>
