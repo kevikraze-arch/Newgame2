@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Astra Sling</title>
+    <link rel="icon" type="image/jpeg" href="./icon.jpg" />
+    <link rel="apple-touch-icon" href="./icon.jpg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta name="theme-color" content="#0d1b38" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta
+      name="description"
+      content="Astra Sling — Curve cartoon 3D orbs off side paddles and through orbital gravity to shatter 3D Boss Relics!"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="./assets/index-Bnvyi_Wr.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-XA4wuvbQ.css">
+  </head>
+  <body>
+    <main id="game-shell">
+      <!-- Layer 1: Illustrated Cartoon 3D World Background -->
+      <div id="bg-layer" class="bg-layer"></div>
+
+      <!-- Fever Streak Golden Screen Border Aura -->
+      <div id="fever-aura" class="fever-aura"></div>
+
+      <!-- Layer 2: Transparent Three.js WebGL Layer ("A Touch of 3D" Boss & 3D Cannon) -->
+      <div id="three-layer" class="three-layer" aria-hidden="true"></div>
+
+      <!-- Layer 3: Retina Cartoon-3D Gameplay Canvas -->
+      <canvas id="game-canvas" class="game-canvas" aria-label="Astra Sling Game Board"></canvas>
+
+      <!-- Clean Mobile Game Top Bar -->
+      <header class="mobile-top-bar">
+        <div class="moves-pill" title="Moves Remaining">
+          <span class="moves-count" id="ui-moves">16</span>
+          <span class="moves-caption">MOVES</span>
+        </div>
+
+        <button id="btn-stage-cycle" class="stage-banner" type="button" title="Tap to preview next Level">
+          <div class="stage-title-row">
+            <span id="ui-stage-label">LV 1 • SKY CITADEL ▸</span>
+          </div>
+          <div class="shield-track">
+            <div id="ui-shield-fill" class="shield-fill" style="width: 100%"></div>
+            <span id="ui-shield-text" class="shield-text">BOSS 100%</span>
+          </div>
+        </button>
+
+        <div class="top-right-cluster">
+          <div class="coin-pill">
+            <span class="coin-dot"></span>
+            <span id="ui-coins">250</span>
+          </div>
+          <button
+            id="btn-notify"
+            class="round-icon-btn"
+            type="button"
+            aria-label="Enable Bonus Alerts"
+            title="Enable Device Alerts (+100 Bonus Coins!)"
+          >
+            <span id="ui-notify-icon">🔔</span>
+            <span id="ui-notify-dot" class="notify-dot"></span>
+          </button>
+          <button id="btn-audio" class="round-icon-btn" type="button" aria-label="Toggle Sound">
+            <span id="ui-audio-icon">🔊</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Secondary Status Strip: Lives (Hearts), Hot Streak, Tune Switcher & Sky-Drop Timer -->
+      <div class="status-strip">
+        <div class="status-chip" id="ui-hearts" title="Deflected shots or Cluster Overload cost a Heart!">
+          ❤️❤️❤️
+        </div>
+        <div class="status-chip is-streak" id="ui-streak">
+          STREAK x0
+        </div>
+        <button class="status-chip is-btn" id="btn-tune" type="button" title="Tap to switch catchy Realm Tune!">
+          🎵 Olympus
+        </button>
+        <div class="status-chip" id="ui-drop-timer">
+          🎯 WARMUP
+        </div>
+      </div>
+
+      <!-- Super Dragon Ultimate Charge Meter + Instant +3 Ammo Pack Button -->
+      <button
+        id="btn-dragon-fury"
+        class="dragon-fury-btn"
+        type="button"
+        title="Fill Dragon Fury via matches/combos, or tap to buy +3 Dragon Shots (60 Coins)!"
+      >
+        <div class="dragon-fury-top">
+          <span class="dragon-fury-icon">🐉</span>
+          <span id="ui-dragon-status" class="dragon-fury-status">0/5</span>
+        </div>
+        <div class="dragon-fury-bar">
+          <div id="ui-dragon-fill" class="dragon-fury-fill" style="width: 0%"></div>
+        </div>
+        <span id="ui-dragon-sub" class="dragon-fury-sub">+3 (60🪙)</span>
+      </button>
+
+      <!-- Clean Mobile Game Bottom Booster & Launcher Tray -->
+      <footer class="mobile-bottom-tray">
+        <button id="btn-launcher" class="tray-btn is-launcher" type="button">
+          <span class="tray-emoji" id="ui-launcher-icon">🏹</span>
+          <span class="tray-label" id="ui-launcher-name">Slingshot</span>
+          <span class="tray-badge is-hidden" id="badge-launcher">3</span>
+        </button>
+
+        <button id="btn-slow" class="tray-btn" type="button">
+          <span class="tray-emoji">❄️</span>
+          <span class="tray-label">Freeze</span>
+          <span class="tray-badge" id="badge-slow">2</span>
+        </button>
+
+        <button id="btn-phase" class="tray-btn" type="button">
+          <span class="tray-emoji">⚡</span>
+          <span class="tray-label">Pierce</span>
+          <span class="tray-badge" id="badge-phase">2</span>
+        </button>
+
+        <button id="btn-wild" class="tray-btn" type="button">
+          <span class="tray-emoji">🌈</span>
+          <span class="tray-label">Rainbow</span>
+          <span class="tray-badge" id="badge-wild">2</span>
+        </button>
+
+        <button id="btn-swap" class="tray-btn is-swap" type="button">
+          <span class="tray-emoji">⇄</span>
+          <span class="tray-label">Swap</span>
+        </button>
+      </footer>
+
+      <!-- Stage Clear / Game Over Modal -->
+      <div id="win-modal" class="win-modal is-hidden" role="dialog" aria-labelledby="win-heading">
+        <div class="win-plaque">
+          <div class="win-ribbon" id="win-stars">★ ★ ★</div>
+          <h1 id="win-heading" class="win-heading">VICTORY!</h1>
+          <p id="win-sub" class="win-sub">Boss Core Shattered • +115 Coins</p>
+          <div class="win-score-box">
+            <span class="win-score-lbl" id="win-score-lbl">STAGE SCORE</span>
+            <span id="win-score-val" class="win-score-val">4,850</span>
+          </div>
+          <div class="modal-btn-stack">
+            <button id="btn-continue-moves" class="gold-continue-btn is-hidden" type="button">
+              +5 MOVES (50 🪙)
+            </button>
+            <button id="btn-next-level" class="big-play-btn" type="button">NEXT LEVEL ▸</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+  </body>
+</html>
