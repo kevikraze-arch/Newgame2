@@ -41,7 +41,7 @@ const winSub = document.getElementById('win-sub');
 const winScoreVal = document.getElementById('win-score-val');
 const btnNextLevel = document.getElementById('btn-next-level');
 
-// --- Rich Cartoon-3D Candy/Toy Ball Palette ---
+// --- Rich Cartoon-3D Candy/Toy Ball Palette (Spot-On Look Preserved!) ---
 const BALL_STYLES = [
   { name: 'Royal Blue', hi: '#47a3ff', mid: '#0d6efd', dark: '#042c7a', stroke: '#021745', mold: 'seam' },
   { name: 'Candy Green', hi: '#5ce346', mid: '#1fa828', dark: '#094d0e', stroke: '#042907', mold: 'cushion' },
@@ -62,7 +62,7 @@ WORLDS.forEach((w) => {
   img.src = w.bg;
 });
 
-// --- Meaningful RPG Launchers (Speed, Power, Sight & Layer-Smash Perks!) ---
+// --- RPG Launchers (Balanced Power, Speed, Sight & Layer-Smash Perks) ---
 const LAUNCHERS = [
   {
     id: 'sling',
@@ -70,7 +70,7 @@ const LAUNCHERS = [
     name: 'Slingshot',
     perk: 'Speed 1.0x • Tight Gravity Curves',
     speed: 4.55,
-    aimSteps: 64,
+    aimSteps: 58,
     powerMul: 1.0,
     smashLayers: 0,
     chillOnHit: false,
@@ -80,10 +80,10 @@ const LAUNCHERS = [
     id: 'crossbow',
     icon: '⚙️',
     name: 'Crossbow',
-    perk: 'Speed 1.32x • Long Bank-Shot Sight!',
-    speed: 5.85,
-    aimSteps: 105,
-    powerMul: 1.15,
+    perk: 'Speed 1.3x • Extended Bank-Shot Sight!',
+    speed: 5.8,
+    aimSteps: 102,
+    powerMul: 1.1,
     smashLayers: 0,
     chillOnHit: false,
     use3D: false
@@ -92,10 +92,10 @@ const LAUNCHERS = [
     id: 'mortar',
     icon: '🔮',
     name: 'Frost Mortar',
-    perk: 'Power 1.3x • Blasts Slow Guards 2s!',
+    perk: 'Power 1.2x • Matches Chill Guards 2s!',
     speed: 5.05,
-    aimSteps: 74,
-    powerMul: 1.3,
+    aimSteps: 70,
+    powerMul: 1.2,
     smashLayers: 0,
     chillOnHit: true,
     use3D: false
@@ -104,10 +104,10 @@ const LAUNCHERS = [
     id: 'dragon3d',
     icon: '🐉',
     name: 'Super Dragon',
-    perk: 'Power 1.45x • SMASHES 1 OUTER LAYER!',
+    perk: 'Power 1.25x • SMASHES 1 BLOCKER LAYER!',
     speed: 5.45,
-    aimSteps: 82,
-    powerMul: 1.45,
+    aimSteps: 78,
+    powerMul: 1.25,
     smashLayers: 1,
     chillOnHit: false,
     use3D: true
@@ -136,12 +136,12 @@ function resizeViewport() {
 resizeViewport();
 window.addEventListener('resize', resizeViewport);
 
-// --- Core Layout Coordinates (Balls +11% larger for chunky mobile feel!) ---
+// --- Core Layout Coordinates ---
 const corePos = () => ({ x: W / 2, y: H * 0.4 });
 const slingPos = () => ({ x: W / 2, y: H - 134 });
 const coreR = () => 35 * S;
-const orbR = () => 14.1 * S; // +10% larger Cartoon-3D balls!
-const dangerR = () => Math.min((slingPos().y - corePos().y) - 52 * S, 148 * S);
+const orbR = () => 14.1 * S;
+const dangerR = () => Math.min((slingPos().y - corePos().y) - 50 * S, 150 * S);
 
 // --- Game State ---
 let level = 1;
@@ -151,9 +151,12 @@ let coins = 250;
 let score = 0;
 let moves = 16;
 let lives = 3;
-let shield = 100;
+let maxBossHp = 100;
+let bossHp = 100;
 let streak = 0;
 let shotScoredMatch = false;
+let shotHitCoreDirect = false;
+let lastShotWasBanked = false;
 
 let orbs = [];
 let fallingOrbs = [];
@@ -191,7 +194,7 @@ let recoil = 0;
 let gearSpin = 0;
 let screenFlash = { color: '#ffffff', alpha: 0 };
 
-function triggerFlash(color = '#ffffff', alpha = 0.45) {
+function triggerFlash(color = '#ffffff', alpha = 0.42) {
   screenFlash = { color, alpha };
 }
 
@@ -232,47 +235,65 @@ function getOutermostOrbEdge() {
 }
 
 /**
- * 100+ Level Skill & Spectacle Generator (Always Fair: >=42% Open Gap Guarantee!)
+ * True Challenging 100+ Level Progression Curve:
+ * - Boss HP scales significantly so you MUST clear armor rings & land direct Core Weak-Spot hits!
+ * - Bank-Shot Fortress stages place an unbreakable Bottom Iron Shield so random straight shots FAIL!
+ * - Zero pre-matched 3s on spawn; Special Orbs spawn buried in Layer 0 so you must dig to earn them!
  */
 function buildLevelSpec(lvl) {
   const wIdx = (lvl - 1) % WORLDS.length;
-  const cycle = (lvl - 1) % 5; // Sawtooth 5-level pacing
-  const isPinata = cycle === 4;
-  const colorCount = lvl >= 4 ? 5 : 4;
-  const layers = lvl === 1 ? 2 : Math.min(3, 2 + Math.floor(lvl / 3));
-  const orbCount = lvl === 1 ? 15 : isPinata ? 23 : Math.min(25, 14 + lvl * 2);
-  const maxMoves = isPinata ? 18 : 16 + Math.min(6, Math.floor(lvl / 3));
+  const cycle = (lvl - 1) % 5; // 0:Intro, 1:BankPuzzle, 2:Orbiting, 3:BossFortress, 4:PinataChaos
+  const isPinata = cycle === 4 && lvl >= 5;
+  const isBankStage = lvl === 2 || cycle === 1 || (lvl >= 6 && cycle === 3);
 
-  // Orbiting settled ball cluster from Level 3+!
-  const clusterSpin = lvl >= 3 ? (lvl % 2 === 0 ? -1 : 1) * Math.min(0.42, 0.18 + lvl * 0.03) : 0;
+  const colorCount = lvl >= 3 ? 5 : 4;
+  const layers = lvl === 1 ? 2 : Math.min(4, 2 + Math.floor((lvl + 1) / 3));
+  const orbCount = lvl === 1 ? 20 : Math.min(42, 20 + lvl * 2);
 
-  // Moving Side Pong Bats from Level 2+!
-  const hasPaddles = lvl >= 2 && !isPinata;
+  // Tight, meaningful move budgets so random spam runs out of moves!
+  const maxMoves = isPinata ? 18 : Math.max(13, 18 - Math.floor(lvl / 8));
 
-  // Floating mid-field deflector pegs on trick levels (Lv 4, 6, 8...)
+  // Boss HP scales steeply: matches chip armor, while carving a tunnel & hitting the bare 3D Boss Core deals HUGE critical damage!
+  const bossMaxHp = isPinata
+    ? 140 + lvl * 12
+    : Math.round(115 + (lvl - 1) * 24 + Math.max(0, lvl - 5) * 14);
+
+  // Orbiting settled ball cluster from Level 3+
+  const clusterSpin =
+    lvl >= 3 ? (lvl % 2 === 0 ? -1 : 1) * Math.min(0.55, 0.22 + lvl * 0.032) : 0;
+
+  // Moving Side Pong Bats from Level 2+
+  const hasPaddles = lvl >= 2;
   const hasFloatPegs = lvl >= 4 && lvl % 2 === 0;
 
-  // Sky-drop falling reinforcement balls from Level 2+
-  const dropEvery = lvl === 1 ? 4 : Math.max(2, 4 - Math.floor(lvl / 4));
-  const dropCount = lvl >= 5 ? 2 : 1;
+  // Sky-drop reinforcements: missed shots accelerate drops!
+  const dropEvery = lvl === 1 ? 4 : Math.max(2, 3 - Math.floor(lvl / 10));
+  const dropCount = lvl >= 7 ? 3 : lvl >= 3 ? 2 : 1;
 
-  // Guard Arms: scales speed & count smoothly, capped at <=58% circle coverage so NEVER impossible!
-  const baseSpd = Math.min(1.62, 0.88 + lvl * 0.065);
+  // Guard Arms: faster & multi-layered as levels climb, while preserving >=40% open window so skill always wins!
+  const baseSpd = Math.min(1.95, 0.95 + lvl * 0.075);
   const wardDefs = [];
 
-  if (lvl === 1 || isPinata) {
-    wardDefs.push({ ringIdx: 0, arc: isPinata ? 0.28 : 0.42, spd: baseSpd, a: 1.57 });
-  } else if (lvl === 2) {
-    // Bank-shot showcase: bottom guard encourages banking off the side Pong Bats!
-    wardDefs.push({ ringIdx: 0, arc: 0.56, spd: baseSpd * 0.55, a: 1.57 });
-  } else if (lvl === 3 || cycle === 1) {
-    wardDefs.push({ ringIdx: 0, arc: 0.38, spd: baseSpd, a: 0.7 });
-    wardDefs.push({ ringIdx: 0, arc: 0.38, spd: baseSpd, a: 3.84 });
+  if (lvl === 1) {
+    wardDefs.push({ ringIdx: 0, arc: 0.46, spd: baseSpd, a: 1.2, iron: false });
+    wardDefs.push({ ringIdx: 0, arc: 0.36, spd: baseSpd, a: 4.3, iron: false });
+  } else if (isBankStage) {
+    // Fixed Iron Front Blocker directly between slingshot & Core! Lazy straight shots bounce right back!
+    wardDefs.push({ ringIdx: 0, arc: 0.68, spd: 0, a: Math.PI * 0.5, iron: true });
+    if (lvl >= 4) {
+      wardDefs.push({ ringIdx: 1, arc: 0.38, spd: -baseSpd * 0.9, a: Math.PI * 1.5, iron: false });
+    }
+  } else if (lvl === 3 || cycle === 2) {
+    wardDefs.push({ ringIdx: 0, arc: 0.42, spd: baseSpd, a: 0.5, iron: false });
+    wardDefs.push({ ringIdx: 0, arc: 0.42, spd: baseSpd, a: 2.6, iron: false });
+    wardDefs.push({ ringIdx: 0, arc: 0.36, spd: baseSpd, a: 4.7, iron: false });
   } else {
-    // Counter-rotating inner & outer guard rings -> rhythmic alignment windows!
-    wardDefs.push({ ringIdx: 0, arc: 0.38, spd: baseSpd, a: 0.9 });
-    wardDefs.push({ ringIdx: 0, arc: 0.34, spd: baseSpd, a: 4.04 });
-    wardDefs.push({ ringIdx: 1, arc: 0.35, spd: -baseSpd * 0.82, a: 2.3 });
+    wardDefs.push({ ringIdx: 0, arc: 0.44, spd: baseSpd, a: 0.8, iron: false });
+    wardDefs.push({ ringIdx: 0, arc: 0.44, spd: baseSpd, a: 3.94, iron: false });
+    wardDefs.push({ ringIdx: 1, arc: 0.38, spd: -baseSpd * 0.88, a: 2.1, iron: false });
+    if (lvl >= 8) {
+      wardDefs.push({ ringIdx: 1, arc: 0.34, spd: -baseSpd * 0.88, a: 5.24, iron: false });
+    }
   }
 
   return {
@@ -282,28 +303,38 @@ function buildLevelSpec(lvl) {
     layers,
     orbCount,
     maxMoves,
+    bossMaxHp,
     isPinata,
+    isBankStage,
     clusterSpin,
     hasPaddles,
     hasFloatPegs,
     dropEvery,
     dropCount,
     wardDefs,
-    hasKey: lvl >= 3 && wardDefs.length > 1,
-    iceCount: lvl >= 4 && !isPinata ? Math.min(4, Math.floor(lvl / 2)) : 0
+    hasKey: lvl >= 3 && wardDefs.some((w) => !w.iron),
+    iceCount: lvl >= 2 && !isPinata ? Math.min(12, 2 + Math.floor(lvl * 0.8)) : 0,
+    stoneCount: lvl >= 5 && !isPinata ? Math.min(5, Math.floor((lvl - 3) / 2)) : 0
   };
 }
 
 let spec = buildLevelSpec(1);
 
+function getShieldPct() {
+  return Math.max(0, Math.min(100, Math.round((bossHp / maxBossHp) * 100)));
+}
+
 function syncHud() {
   uiMoves.textContent = `${moves}`;
   const world = WORLDS[worldIdx];
-  uiStageLabel.textContent = spec.isPinata
-    ? `LV ${level} • PINATA FEVER! ▸`
-    : `LV ${level} • ${world.name} ▸`;
-  uiShieldFill.style.width = `${Math.max(0, shield)}%`;
-  uiShieldText.textContent = shield <= 0 ? 'SHATTERED!' : `BOSS ${Math.round(shield)}%`;
+  const pct = getShieldPct();
+  uiStageLabel.textContent = spec.isBankStage
+    ? `LV ${level} • BANK-SHOT FORTRESS ▸`
+    : spec.isPinata
+      ? `LV ${level} • PINATA FEVER ▸`
+      : `LV ${level} • ${world.name} ▸`;
+  uiShieldFill.style.width = `${pct}%`;
+  uiShieldText.textContent = bossHp <= 0 ? 'SHATTERED!' : `BOSS ${pct}% (${orbs.length} ORBS)`;
   uiCoins.textContent = `${coins}`;
 
   uiHearts.textContent = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
@@ -328,6 +359,36 @@ function syncHud() {
   uiLauncherName.textContent = l.name;
 }
 
+/**
+ * Picks a color for a newly seeded ball at (x, y) that NEVER creates a pre-existing 3-match!
+ * Allows occasional strategic pairs (2 touching) so players have targets to aim for.
+ */
+function pickSafeSeedColor(x, y, oR, colorCount, existingOrbs) {
+  const neighborReach = oR * 3.15;
+  const counts = new Array(colorCount).fill(0);
+
+  for (const other of existingOrbs) {
+    if (other.stone || other.jackpot || other.lightning) continue;
+    if (Math.hypot(other.x - x, other.y - y) <= neighborReach) {
+      counts[other.col] = (counts[other.col] || 0) + 1;
+      // Also check if that neighbor already touches another ball of the same color!
+      for (const third of existingOrbs) {
+        if (third === other || third.col !== other.col) continue;
+        if (Math.hypot(third.x - other.x, third.y - other.y) <= neighborReach) {
+          counts[other.col] += 2; // Forbid completing a 3-chain!
+        }
+      }
+    }
+  }
+
+  const safeColors = [];
+  for (let c = 0; c < colorCount; c++) {
+    if (counts[c] < 2) safeColors.push(c);
+  }
+  const pool = safeColors.length > 0 ? safeColors : [0, 1, 2, 3];
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
 function initLevel(lvl) {
   level = Math.max(1, lvl);
   spec = buildLevelSpec(level);
@@ -347,7 +408,8 @@ function initLevel(lvl) {
   hitStop = 0;
   moves = spec.maxMoves;
   lives = 3;
-  shield = 100;
+  maxBossHp = spec.bossMaxHp;
+  bossHp = maxBossHp;
   streak = 0;
   orbs = [];
   shot = null;
@@ -367,31 +429,39 @@ function initLevel(lvl) {
   const cR = coreR();
   const oR = orbR();
 
-  // Seed Multi-Layer Cartoon-3D Balls + Special Event Orbs (Jackpot Star, Lightning, Key)!
+  // Seed Multi-Layer Armor Rings with ZERO pre-existing 3-matches!
+  // Special Jackpot & Lightning Orbs are buried in Layer 0 (inner core ring) so you must dig to earn them!
   let placed = 0;
-  let col = Math.floor(Math.random() * spec.colorCount);
   for (let layer = 0; layer < spec.layers && placed < spec.orbCount; layer++) {
     const ringR = cR + oR + layer * (oR * 1.84);
-    const cap = layer === 0 ? 10 : 9;
-    for (let i = 0; i < cap && placed < spec.orbCount; i++) {
-      if (layer > 0 && i % 3 === 2) continue;
-      if (placed % 2 === 0) col = (col + 1 + Math.floor(Math.random() * 2)) % spec.colorCount;
-      const a = (i / cap) * Math.PI * 2 + layer * 0.28;
+    const circumference = 2 * Math.PI * ringR;
+    const cap = Math.min(18, Math.max(9, Math.floor(circumference / (oR * 2.08))));
 
-      const isJackpot = placed === 3 || (spec.isPinata && placed % 5 === 0);
-      const isLightning = !isJackpot && lvl >= 2 && placed === spec.orbCount - 4;
-      const isKey = !isJackpot && !isLightning && spec.hasKey && placed === spec.orbCount - 2;
-      const hp = !isJackpot && !isLightning && !isKey && placed < spec.iceCount ? 2 : 1;
+    for (let i = 0; i < cap && placed < spec.orbCount; i++) {
+      const a = (i / cap) * Math.PI * 2 + layer * 0.31;
+      const ox = c.x + Math.cos(a) * ringR;
+      const oy = c.y + Math.sin(a) * ringR;
+
+      const isJackpot = layer === 0 && (i === 2 || (spec.isPinata && i % 4 === 0));
+      const isLightning = !isJackpot && layer === 0 && level >= 2 && i === Math.floor(cap / 2);
+      const isKey = !isJackpot && !isLightning && spec.hasKey && layer === 1 && i === 3;
+      const isStone =
+        !isJackpot && !isLightning && !isKey && layer >= 1 && placed < spec.stoneCount * 3 && i % 4 === 1;
+
+      const col = pickSafeSeedColor(ox, oy, oR, spec.colorCount, orbs);
+      const hp =
+        !isJackpot && !isLightning && !isKey && !isStone && layer >= 1 && i < spec.iceCount ? 2 : 1;
 
       orbs.push({
-        x: c.x + Math.cos(a) * ringR,
-        y: c.y + Math.sin(a) * ringR,
+        x: ox,
+        y: oy,
         vx: 0,
         vy: 0,
         col,
         nova: false,
         jackpot: isJackpot,
         lightning: isLightning,
+        stone: isStone, // Dark-iron blocker ball: can only be cleared by adjacent explosions or Super Dragon smash!
         wild: false,
         isKey,
         hp,
@@ -404,43 +474,42 @@ function initLevel(lvl) {
   const outer = getOutermostOrbEdge();
   wards = spec.wardDefs.map((w) => ({
     ...w,
-    curR: outer + (14 + w.ringIdx * 17) * S
+    curR: outer + (14 + w.ringIdx * 18) * S
   }));
 
-  // Side Moving Pong Bats
   paddles = [];
   if (spec.hasPaddles) {
+    const padSpeed = Math.min(2.2, 1.45 + level * 0.05);
     paddles.push(
-      { side: -1, x: 18 * S, y: c.y, w: 13 * S, h: 78 * S, phase: 0, spd: 1.55 },
-      { side: 1, x: W - 18 * S, y: c.y, w: 13 * S, h: 78 * S, phase: Math.PI, spd: 1.55 }
+      { side: -1, x: 18 * S, y: c.y, w: 13 * S, h: 74 * S, phase: 0, spd: padSpeed },
+      { side: 1, x: W - 18 * S, y: c.y, w: 13 * S, h: 74 * S, phase: Math.PI, spd: padSpeed }
     );
   }
 
-  // Floating Mid-Field Deflector Guards
   floatDeflectors = [];
   if (spec.hasFloatPegs) {
     floatDeflectors.push(
-      { x: W * 0.27, baseX: W * 0.27, y: H * 0.62, r: 16 * S, phase: 0 },
-      { x: W * 0.73, baseX: W * 0.73, y: H * 0.62, r: 16 * S, phase: Math.PI }
+      { x: W * 0.27, baseX: W * 0.27, y: H * 0.61, r: 16 * S, phase: 0 },
+      { x: W * 0.73, baseX: W * 0.73, y: H * 0.61, r: 16 * S, phase: Math.PI }
     );
   }
 
   pickSmartColors(true);
   syncHud();
 
-  if (spec.hasPaddles && level === 2) {
-    spawnPopup(W / 2, c.y + 115 * S, '🏓 BANK SHOTS OFF SIDE BATS = 2x DMG!', '#ffe066', true);
-  } else if (spec.clusterSpin !== 0) {
-    spawnPopup(W / 2, c.y + 115 * S, '🌀 ORBITING CLUSTER STAGE!', '#85f2ff', true);
+  if (spec.isBankStage) {
+    spawnPopup(W / 2, c.y + 120 * S, '🛡️ IRON SHIELD! BANK OFF SIDE PADDLES!', '#ffe066', true);
+  } else if (level === 1) {
+    spawnPopup(W / 2, c.y + 120 * S, '🎯 CARVE A GAP & SHOOT THE 3D BOSS CORE!', '#85f2ff', true);
   }
 }
 
 function pickSmartColors(both = false) {
   const c = corePos();
   const sorted = [...orbs]
-    .filter((o) => !o.nova && !o.jackpot)
+    .filter((o) => !o.nova && !o.jackpot && !o.stone)
     .sort((a, b) => Math.hypot(b.x - c.x, b.y - c.y) - Math.hypot(a.x - c.x, a.y - c.y));
-  const outerPool = sorted.slice(0, Math.max(4, Math.ceil(sorted.length * 0.65))).map((o) => o.col);
+  const outerPool = sorted.slice(0, Math.max(5, Math.ceil(sorted.length * 0.6))).map((o) => o.col);
   const pool = outerPool.length ? outerPool : [0, 1, 2, 3];
   if (both) curCol = pool[Math.floor(Math.random() * pool.length)];
   nxtCol = pool[Math.floor(Math.random() * pool.length)];
@@ -449,19 +518,20 @@ function pickSmartColors(both = false) {
 function spawnSkyDropBalls(count = 1) {
   const c = corePos();
   for (let i = 0; i < count; i++) {
-    const col = Math.floor(Math.random() * spec.colorCount);
-    const isJackpot = Math.random() < 0.18;
+    const spreadX = c.x + (Math.random() - 0.5) * 110 * S;
+    // Sky-drops pick non-matching colors so they add genuine pressure instead of auto-clearing!
+    const col = pickSafeSeedColor(spreadX, c.y - coreR() - 30, orbR(), spec.colorCount, orbs);
     fallingOrbs.push({
-      x: c.x + (Math.random() - 0.5) * 90 * S,
+      x: spreadX,
       y: 65,
-      vx: (Math.random() - 0.5) * 30,
-      vy: 135 * S,
+      vx: (Math.random() - 0.5) * 28,
+      vy: 145 * S,
       col,
-      jackpot: isJackpot,
-      lightning: !isJackpot && Math.random() < 0.14
+      jackpot: false,
+      lightning: false
     });
   }
-  spawnPopup(c.x, 112, `☄️ +${count} SKY REINFORCEMENT!`, '#85f2ff');
+  spawnPopup(c.x, 112, `☄️ +${count} ARMOR DROP!`, '#ff8fa3');
 }
 
 function loseHeart(reasonText) {
@@ -478,7 +548,7 @@ function loseHeart(reasonText) {
     lost = true;
     setTimeout(() => {
       winStars.textContent = '💔 💔 💔';
-      winHeading.textContent = 'STAGE FAILED!';
+      winHeading.textContent = `LEVEL ${level} FAILED`;
       winSub.textContent = reasonText;
       winScoreVal.textContent = score.toLocaleString();
       btnNextLevel.textContent = 'RETRY LEVEL ↻';
@@ -498,7 +568,7 @@ function checkWardHit(x, y, rad) {
   for (const w of wards) {
     if (Math.abs(d - w.curR) < rad + 5.5 * S) {
       const diff = Math.atan2(Math.sin(ang - w.a), Math.cos(ang - w.a));
-      if (Math.abs(diff) < w.arc) return { nx: dx / d, ny: dy / d };
+      if (Math.abs(diff) < w.arc) return { nx: dx / d, ny: dy / d, iron: w.iron };
     }
   }
   return null;
@@ -506,11 +576,8 @@ function checkWardHit(x, y, rad) {
 
 function checkPaddleHit(x, y, rad) {
   for (const p of paddles) {
-    if (
-      Math.abs(x - p.x) <= p.w / 2 + rad &&
-      Math.abs(y - p.y) <= p.h / 2 + rad
-    ) {
-      return { nx: p.side === -1 ? 1 : -1, ny: -0.18, paddle: p };
+    if (Math.abs(x - p.x) <= p.w / 2 + rad && Math.abs(y - p.y) <= p.h / 2 + rad) {
+      return { nx: p.side === -1 ? 1 : -1, ny: -0.2, paddle: p };
     }
   }
   return null;
@@ -531,65 +598,53 @@ function checkFloatDeflectorHit(x, y, rad) {
 function triggerJackpotSpectacle(originX, originY) {
   sfx.playJackpot();
   hitStop = 0.085;
-  triggerFlash('#ffe066', 0.55);
+  triggerFlash('#ffe066', 0.52);
   shake = 18;
   coins += 50;
 
-  spawnPopup(W / 2, corePos().y - 30, '🌟 MEGA JACKPOT FRENZY! +50 🪙', '#ffe066', true);
+  spawnPopup(W / 2, corePos().y - 32, '🌟 JACKPOT FRENZY! +50 🪙', '#ffe066', true);
   spawnRing(originX, originY, '#ffe066', 175 * S);
   spawnBurst(originX, originY, '#ffeb3b', 36, 1.45);
 
-  // Zap up to 5 random balls with golden chain-lightning!
   const candidates = [...orbs];
   for (let k = 0; k < 5 && candidates.length > 0; k++) {
     const idx = Math.floor(Math.random() * candidates.length);
     const target = candidates.splice(idx, 1)[0];
-    lightningArcs.push({
-      x1: originX,
-      y1: originY,
-      x2: target.x,
-      y2: target.y,
-      color: '#ffe066',
-      life: 1.0
-    });
+    lightningArcs.push({ x1: originX, y1: originY, x2: target.x, y2: target.y, color: '#ffe066', life: 1.0 });
     spawnBurst(target.x, target.y, BALL_STYLES[target.col % BALL_STYLES.length].hi, 14, 1.1);
     const oIdx = orbs.indexOf(target);
     if (oIdx >= 0) orbs.splice(oIdx, 1);
   }
 
-  shield = Math.max(0, shield - 30);
+  bossHp = Math.max(0, bossHp - Math.round(maxBossHp * 0.22));
   score += 1500;
 }
 
 function triggerLightningWipe(originX, originY, targetColor) {
   sfx.playExplosion();
-  triggerFlash('#6ee7ff', 0.45);
+  triggerFlash('#6ee7ff', 0.42);
   shake = 15;
   spawnPopup(W / 2, corePos().y - 10, '⚡ LIGHTNING COLOR WIPE!', '#85f2ff', true);
 
   let wiped = 0;
   orbs = orbs.filter((o) => {
-    if (o.col === targetColor) {
+    if (!o.stone && o.col === targetColor) {
       wiped++;
-      lightningArcs.push({
-        x1: originX,
-        y1: originY,
-        x2: o.x,
-        y2: o.y,
-        color: '#6ee7ff',
-        life: 1.0
-      });
+      lightningArcs.push({ x1: originX, y1: originY, x2: o.x, y2: o.y, color: '#6ee7ff', life: 1.0 });
       spawnBurst(o.x, o.y, '#85f2ff', 12, 1.0);
       return false;
     }
     return true;
   });
 
-  const dmg = Math.max(18, wiped * 7);
-  shield = Math.max(0, shield - dmg);
-  score += wiped * 250;
+  bossHp = Math.max(0, bossHp - wiped * 5);
+  score += wiped * 220;
 }
 
+/**
+ * Evaluates matches ONLY around active color groups (Special Orbs do NOT act as passive wildcards!).
+ * Instead, Special Orbs detonate when an adjacent 3-match explodes right beside them, or on direct snipe!
+ */
 function resolveMatches() {
   if (won || lost) return;
   const oR = orbR();
@@ -598,8 +653,11 @@ function resolveMatches() {
   const groups = [];
 
   for (let i = 0; i < orbs.length; i++) {
-    if (vis.has(i) || orbs[i].nova || orbs[i].wild || orbs[i].jackpot) continue;
-    const targetCol = orbs[i].col;
+    const startOrb = orbs[i];
+    if (vis.has(i) || startOrb.stone || startOrb.jackpot || startOrb.lightning || startOrb.nova || startOrb.wild) {
+      continue;
+    }
+    const targetCol = startOrb.col;
     const q = [i];
     const grp = [];
     vis.add(i);
@@ -608,15 +666,10 @@ function resolveMatches() {
       const u = q.pop();
       grp.push(u);
       for (let j = 0; j < orbs.length; j++) {
-        if (vis.has(j)) continue;
-        const matchable =
-          orbs[j].col === targetCol ||
-          orbs[j].nova ||
-          orbs[j].wild ||
-          orbs[j].jackpot ||
-          orbs[j].lightning;
+        if (vis.has(j) || orbs[j].stone || orbs[j].jackpot || orbs[j].lightning) continue;
+        const matchable = orbs[j].col === targetCol || orbs[j].wild;
         if (!matchable) continue;
-        if (Math.hypot(orbs[u].x - orbs[j].x, orbs[u].y - orbs[j].y) <= oR * 2.48) {
+        if (Math.hypot(orbs[u].x - orbs[j].x, orbs[u].y - orbs[j].y) <= oR * 2.42) {
           vis.add(j);
           q.push(j);
         }
@@ -626,24 +679,36 @@ function resolveMatches() {
   }
 
   if (!groups.length) {
-    // End of turn evaluation: update streak & sky-drop timer!
-    if (!shotScoredMatch) {
+    // End-of-turn check: Did the player fail to match AND fail to hit the Boss Core directly?
+    if (!shotScoredMatch && !shotHitCoreDirect) {
       streak = 0;
+      // Sloppy missed shots accelerate Sky-Drop reinforcements by 2!
+      shotsUntilDrop -= 2;
+    } else {
+      // Good shots hold reinforcements back!
+      shotsUntilDrop -= 1;
     }
-    shotsUntilDrop--;
-    if (shotsUntilDrop <= 0 && shield > 0) {
+
+    if (shotsUntilDrop <= 0 && bossHp > 0) {
       shotsUntilDrop = spec.dropEvery;
       spawnSkyDropBalls(spec.dropCount);
     }
     syncHud();
 
-    if (moves <= 0 && shield > 0 && fallingOrbs.length === 0) {
-      if (shield <= 28) {
+    if (bossHp <= 0 || (orbs.length === 0 && fallingOrbs.length === 0)) {
+      triggerVictory();
+      return;
+    }
+
+    if (moves <= 0 && bossHp > 0 && fallingOrbs.length === 0) {
+      if (getShieldPct() <= 18 && lives > 1) {
         moves = 3;
+        lives--;
         syncHud();
-        spawnPopup(W / 2, corePos().y, '🎁 SECOND WIND! +3 MOVES!', '#ffe066', true);
+        spawnPopup(W / 2, corePos().y, '❤️ TRADED 1 HEART FOR +3 MOVES!', '#ffe066', true);
       } else {
-        loseHeart('Out of Moves!');
+        lives = 1; // Force Stage Failed modal on 0 moves!
+        loseHeart('Ran Out of Moves!');
       }
     }
     return;
@@ -653,7 +718,7 @@ function resolveMatches() {
     shotScoredMatch = true;
     streak++;
     if (streak === 3) {
-      spawnPopup(W / 2, H * 0.22, '🔥🔥 FEVER STREAK ACTIVATED! +50% DMG!', '#ffb703', true);
+      spawnPopup(W / 2, H * 0.22, '🔥🔥 FEVER STREAK! +40% DMG!', '#ffb703', true);
     }
   }
 
@@ -663,7 +728,7 @@ function resolveMatches() {
   hitStop = 0.045;
 
   if (launcher.chillOnHit) {
-    slowTimer = Math.max(slowTimer, 2.4);
+    slowTimer = Math.max(slowTimer, 2.2);
   }
 
   const rem = new Set();
@@ -672,7 +737,8 @@ function resolveMatches() {
   let jackpotTriggered = null;
   let lightningTriggered = null;
 
-  const feverMul = streak >= 3 ? 1.5 : 1.0;
+  const feverMul = streak >= 3 ? 1.4 : 1.0;
+  const bankMul = lastShotWasBanked ? 1.75 : 1.0;
 
   groups.forEach(({ grp, col }) => {
     let cx = 0;
@@ -683,19 +749,36 @@ function resolveMatches() {
       const item = orbs[idx];
       cx += item.x;
       cy += item.y;
-      if (item.nova) hitNova = true;
       if (item.isKey) brokeKey = true;
-      if (item.jackpot) jackpotTriggered = { x: item.x, y: item.y };
-      if (item.lightning) lightningTriggered = { x: item.x, y: item.y, col };
       if (item.hp > 1) item.hp--;
       else rem.add(idx);
     });
     cx /= grp.length;
     cy /= grp.length;
 
+    // Check adjacent special orbs or stone blockers caught in this match's blast!
+    orbs.forEach((o, idx) => {
+      if (rem.has(idx)) return;
+      const nearMatch = grp.some((gIdx) => Math.hypot(orbs[gIdx].x - o.x, orbs[gIdx].y - o.y) <= oR * 2.55);
+      if (!nearMatch) return;
+      if (o.nova) {
+        hitNova = true;
+        rem.add(idx);
+      } else if (o.jackpot) {
+        jackpotTriggered = { x: o.x, y: o.y };
+        rem.add(idx);
+      } else if (o.lightning) {
+        lightningTriggered = { x: o.x, y: o.y, col };
+        rem.add(idx);
+      } else if (o.stone) {
+        rem.add(idx); // Adjacent color match cracks Stone Blockers!
+        spawnBurst(o.x, o.y, '#94a3b8', 10, 0.8);
+      }
+    });
+
     if (hitNova) {
       orbs.forEach((o, idx) => {
-        if (Math.hypot(o.x - cx, o.y - cy) < 76 * S) rem.add(idx);
+        if (Math.hypot(o.x - cx, o.y - cy) < 68 * S) rem.add(idx);
       });
     } else if (grp.length >= 4) {
       novas.push({ x: cx, y: cy, col });
@@ -703,24 +786,24 @@ function resolveMatches() {
 
     const style = BALL_STYLES[col % BALL_STYLES.length];
     spawnBurst(cx, cy, style.hi, 22, combo > 1 ? 1.3 : 1);
-    spawnRing(cx, cy, style.hi, 85 * S * launcher.powerMul);
+    spawnRing(cx, cy, style.hi, 80 * S * launcher.powerMul);
     shake = Math.min(15, 5 + combo * 3);
 
-    const bankMul = lastShotWasBanked ? 2.0 : 1.0;
-    const dmg = Math.round(
-      (grp.length * 9 * combo + (hitNova ? 22 : 0)) * launcher.powerMul * feverMul * bankMul
+    // Balanced Armor-Chip Damage: popping outer balls chips Boss HP, while opening a gap to hit the Core deals the big blows!
+    const rawDmg = Math.round(
+      (grp.length * 3.8 * combo + (hitNova ? 18 : 0)) * launcher.powerMul * feverMul * bankMul
     );
-    shield = Math.max(0, shield - dmg);
-    score += dmg * 40;
+    bossHp = Math.max(0, bossHp - rawDmg);
+    score += rawDmg * 45;
 
     spawnPopup(
       cx,
       cy - 14,
       bankMul > 1
-        ? `🏓 2x BANK SMASH! -${dmg}%`
+        ? `🏓 BANK COMBO! -${rawDmg} HP`
         : combo > 1
-          ? `🔥 ${combo}x COMBO! -${dmg}%`
-          : `💥 -${dmg}%`,
+          ? `🔥 ${combo}x CHAIN! -${rawDmg} HP`
+          : `💥 -${rawDmg} HP`,
       combo > 1 || bankMul > 1 ? '#ffe066' : '#ffffff',
       combo > 1 || bankMul > 1
     );
@@ -728,8 +811,8 @@ function resolveMatches() {
     orbs.forEach((o, idx) => {
       if (rem.has(idx)) return;
       const d = Math.hypot(o.x - cx, o.y - cy);
-      if (d < 108 * S && d > 1) {
-        const f = ((108 * S - d) / (108 * S)) * 190;
+      if (d < 98 * S && d > 1) {
+        const f = ((98 * S - d) / (98 * S)) * 165;
         o.vx += ((o.x - cx) / d) * f;
         o.vy += ((o.y - cy) / d) * f;
         o.jelly = 0.8;
@@ -739,19 +822,20 @@ function resolveMatches() {
 
   orbs = orbs.filter((_, i) => !rem.has(i));
 
-  if (jackpotTriggered) {
-    triggerJackpotSpectacle(jackpotTriggered.x, jackpotTriggered.y);
-  }
+  if (jackpotTriggered) triggerJackpotSpectacle(jackpotTriggered.x, jackpotTriggered.y);
   if (lightningTriggered) {
     triggerLightningWipe(lightningTriggered.x, lightningTriggered.y, lightningTriggered.col);
   }
 
-  if (brokeKey && wards.length > 0) {
-    const w = wards.pop();
-    sfx.playExplosion();
-    const c = corePos();
-    spawnBurst(c.x + Math.cos(w.a) * w.curR, c.y + Math.sin(w.a) * w.curR, '#85f2ff', 28, 1.3);
-    spawnPopup(c.x, c.y - 52, '🗝️ KEY SHATTERED GUARD ARM!', '#85f2ff', true);
+  if (brokeKey) {
+    const breakableIdx = wards.findIndex((w) => !w.iron);
+    if (breakableIdx >= 0) {
+      const w = wards.splice(breakableIdx, 1)[0];
+      sfx.playExplosion();
+      const c = corePos();
+      spawnBurst(c.x + Math.cos(w.a) * w.curR, c.y + Math.sin(w.a) * w.curR, '#85f2ff', 28, 1.3);
+      spawnPopup(c.x, c.y - 52, '🗝️ KEY SHATTERED GUARD ARM!', '#85f2ff', true);
+    }
   }
 
   novas.forEach((n) => {
@@ -771,23 +855,21 @@ function resolveMatches() {
 
   syncHud();
 
-  if (shield <= 0 || (orbs.length === 0 && fallingOrbs.length === 0)) {
+  if (bossHp <= 0 || (orbs.length === 0 && fallingOrbs.length === 0)) {
     triggerVictory();
   } else {
     resolveT = 0.34;
   }
 }
 
-let lastShotWasBanked = false;
-
 function triggerVictory() {
   won = true;
-  shield = 0;
+  bossHp = 0;
   winTimer = 0.01;
-  const stars = lives === 3 && moves >= 5 ? 3 : lives >= 2 ? 2 : 1;
+  const stars = lives === 3 && moves >= 4 ? 3 : lives >= 2 ? 2 : 1;
   const coinReward = 45 + stars * 25 + streak * 10;
   coins += coinReward;
-  score += moves * 300;
+  score += moves * 350;
   syncHud();
 
   sfx.playVictory();
@@ -873,6 +955,7 @@ canvas.addEventListener('pointerup', () => {
   const s = slingPos();
   const launcher = LAUNCHERS[launcherIdx];
   shotScoredMatch = false;
+  shotHitCoreDirect = false;
   lastShotWasBanked = false;
 
   shot = {
@@ -884,7 +967,7 @@ canvas.addEventListener('pointerup', () => {
     wild: wildActive,
     phase: phaseActive,
     smashesLeft: launcher.smashLayers,
-    bouncedGuard: false,
+    guardHits: 0,
     banked: false,
     leftSafeZone: false,
     age: 0,
@@ -897,7 +980,7 @@ canvas.addEventListener('pointerup', () => {
   recoil = 11;
   curCol = nxtCol;
   pickSmartColors(false);
-  sfx.playLaunch(launcher.powerMul > 1.2);
+  sfx.playLaunch(launcher.powerMul > 1.18);
   spawnBurst(s.x, s.y - 14, '#ffe082', 8, 0.65);
   syncHud();
 });
@@ -939,7 +1022,15 @@ btnLauncher.addEventListener('click', () => {
 btnSlow.addEventListener('click', () => {
   sfx.unlock();
   if (won || lost) return;
-  if (boosters.slow <= 0) boosters.slow = 1;
+  if (boosters.slow <= 0) {
+    if (coins >= 40) {
+      coins -= 40;
+      boosters.slow = 1;
+    } else {
+      spawnPopup(W / 2, slingPos().y - 45, 'Need 40 🪙 for Freeze!', '#ff8fa3');
+      return;
+    }
+  }
   if (slowTimer <= 0) {
     boosters.slow--;
     slowTimer = 7.5;
@@ -952,7 +1043,15 @@ btnSlow.addEventListener('click', () => {
 btnPhase.addEventListener('click', () => {
   sfx.unlock();
   if (won || lost) return;
-  if (boosters.phase <= 0) boosters.phase = 1;
+  if (boosters.phase <= 0) {
+    if (coins >= 50) {
+      coins -= 50;
+      boosters.phase = 1;
+    } else {
+      spawnPopup(W / 2, slingPos().y - 45, 'Need 50 🪙 for Pierce!', '#ff8fa3');
+      return;
+    }
+  }
   if (!phaseActive) {
     boosters.phase--;
     phaseActive = true;
@@ -965,7 +1064,15 @@ btnPhase.addEventListener('click', () => {
 btnWild.addEventListener('click', () => {
   sfx.unlock();
   if (won || lost) return;
-  if (boosters.wild <= 0) boosters.wild = 1;
+  if (boosters.wild <= 0) {
+    if (coins >= 50) {
+      coins -= 50;
+      boosters.wild = 1;
+    } else {
+      spawnPopup(W / 2, slingPos().y - 45, 'Need 50 🪙 for Rainbow!', '#ff8fa3');
+      return;
+    }
+  }
   if (!wildActive) {
     boosters.wild--;
     wildActive = true;
@@ -983,7 +1090,7 @@ btnNextLevel.addEventListener('click', () => {
 });
 
 // ============================================================================
-// CARTOON-3D RENDERING (10% Larger Balls + Special Jackpot/Lightning Balls!)
+// CARTOON-3D RENDERING
 // ============================================================================
 function drawCartoon3DBall(x, y, r, o, now, sx = 1, sy = 1, rot = 0) {
   ctx.save();
@@ -997,8 +1104,33 @@ function drawCartoon3DBall(x, y, r, o, now, sx = 1, sy = 1, rot = 0) {
   ctx.rotate(rot);
   ctx.scale(sx, sy);
 
+  if (o.stone) {
+    // Dark-Iron Armored Blocker Ball (only destroyed by adjacent blasts or Super Dragon!)
+    const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+    g.addColorStop(0, '#94a3b8');
+    g.addColorStop(0.5, '#475569');
+    g.addColorStop(0.88, '#1e293b');
+    g.addColorStop(1, '#0f172a');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#090d16';
+    ctx.stroke();
+
+    // Rivets
+    ctx.fillStyle = '#cbd5e1';
+    [[-0.45, -0.2], [0.45, -0.2], [0, 0.48]].forEach(([rx, ry]) => {
+      ctx.beginPath();
+      ctx.arc(rx * r, ry * r, 2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+    return;
+  }
+
   if (o.jackpot) {
-    // 🌟 Special Jackpot Star Pinata Ball!
     const pulse = 1 + Math.sin(now * 0.008) * 0.07;
     ctx.scale(pulse, pulse);
     const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.08, 0, 0, r);
@@ -1090,7 +1222,6 @@ function drawCartoon3DBall(x, y, r, o, now, sx = 1, sy = 1, rot = 0) {
     ctx.stroke();
   }
 
-  // Crisp Cartoon Gloss Crescent
   ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
   ctx.beginPath();
   ctx.ellipse(-r * 0.34, -r * 0.36, r * 0.3, r * 0.16, -0.62, 0, Math.PI * 2);
@@ -1125,7 +1256,6 @@ function drawCartoon3DBall(x, y, r, o, now, sx = 1, sy = 1, rot = 0) {
 }
 
 function drawPongPaddlesAndFloatPegs() {
-  // Side Moving Pong Bats
   paddles.forEach((p) => {
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -1146,24 +1276,22 @@ function drawPongPaddlesAndFloatPegs() {
     ctx.fill();
     ctx.stroke();
 
-    // Neon Cyan Bounce Cushion Strip on inner face!
     const innerX = p.side === -1 ? p.w / 2 - 3 : -p.w / 2;
     ctx.fillStyle = '#38bdf8';
     ctx.fillRect(innerX, -p.h * 0.36, 3, p.h * 0.72);
     ctx.restore();
   });
 
-  // Floating Mid-Field Diamond Deflectors
   floatDeflectors.forEach((fd) => {
     ctx.save();
     ctx.translate(fd.x, fd.y);
     ctx.rotate(Math.PI / 4);
-    const s = fd.r * 1.25;
+    const sz = fd.r * 1.25;
     ctx.fillStyle = '#fbbf24';
     ctx.strokeStyle = '#4a2500';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.roundRect(-s / 2, -s / 2, s, s, 4);
+    ctx.roundRect(-sz / 2, -sz / 2, sz, sz, 4);
     ctx.fill();
     ctx.stroke();
 
@@ -1338,13 +1466,12 @@ function frame(now) {
     }
     if (won) winTimer += dt;
 
-    // Animate Moving Side Pong Bats & Floating Mid-Field Deflectors
     paddles.forEach((p) => {
       p.x = p.side === -1 ? 18 * S : W - 18 * S;
-      p.y = c.y + 35 * S + Math.sin(elapsed * p.spd + p.phase) * (105 * S);
+      p.y = c.y + 38 * S + Math.sin(elapsed * p.spd + p.phase) * (108 * S);
     });
     floatDeflectors.forEach((fd) => {
-      fd.x = fd.baseX + Math.sin(elapsed * 1.4 + fd.phase) * (26 * S);
+      fd.x = fd.baseX + Math.sin(elapsed * 1.45 + fd.phase) * (28 * S);
     });
 
     for (let i = fireworks.length - 1; i >= 0; i--) {
@@ -1362,18 +1489,17 @@ function frame(now) {
     const outerEdge = getOutermostOrbEdge();
     const spdMul = slowTimer > 0 ? 0.2 : 1.0;
     wards.forEach((w) => {
-      w.a += w.spd * spdMul * dt;
-      const targetR = outerEdge + (14 + w.ringIdx * 17) * S;
-      const minSafeR = outerEdge + (8 + w.ringIdx * 16) * S;
+      if (!w.iron) w.a += w.spd * spdMul * dt;
+      const targetR = outerEdge + (14 + w.ringIdx * 18) * S;
+      const minSafeR = outerEdge + (8 + w.ringIdx * 17) * S;
       w.curR = Math.max(minSafeR, w.curR + (targetR - w.curR) * Math.min(1, dt * 10));
     });
 
-    // Check Cluster Max-Size Overload Penalty!
+    // Cluster Max-Size Overload Penalty
     if (!won && outerEdge > dangerR()) {
       overloadTimer += dt;
-      if (overloadTimer >= 2.1) {
+      if (overloadTimer >= 1.6) {
         overloadTimer = 0;
-        // Vent 4 outermost balls & cost 1 Heart!
         orbs.sort((a, b) => Math.hypot(b.x - c.x, b.y - c.y) - Math.hypot(a.x - c.x, a.y - c.y));
         const vented = orbs.splice(0, Math.min(4, orbs.length));
         vented.forEach((vo) => spawnBurst(vo.x, vo.y, '#ff4d6a', 10, 0.9));
@@ -1389,8 +1515,8 @@ function frame(now) {
       const dx = c.x - fo.x;
       const dy = c.y - fo.y;
       const d = Math.max(20, Math.hypot(dx, dy));
-      fo.vx += (dx / d) * 480 * S * dt;
-      fo.vy += (dy / d) * 480 * S * dt;
+      fo.vx += (dx / d) * 490 * S * dt;
+      fo.vy += (dy / d) * 490 * S * dt;
       fo.x += fo.vx * dt;
       fo.y += fo.vy * dt;
 
@@ -1411,8 +1537,9 @@ function frame(now) {
           vx: fo.vx * 0.1,
           vy: fo.vy * 0.1,
           col: fo.col,
-          jackpot: fo.jackpot,
-          lightning: fo.lightning,
+          jackpot: false,
+          lightning: false,
+          stone: false,
           nova: false,
           wild: false,
           hp: 1,
@@ -1426,7 +1553,7 @@ function frame(now) {
     // Active Shot Physics
     if (shot) {
       shot.age += dt;
-      if (shot.y < s.y - 55 * S) shot.leftSafeZone = true;
+      if (shot.y < s.y - 52 * S) shot.leftSafeZone = true;
 
       const dx = c.x - shot.x;
       const dy = c.y - shot.y;
@@ -1439,17 +1566,18 @@ function frame(now) {
       shot.trail.push({ x: shot.x, y: shot.y });
       if (shot.trail.length > 15) shot.trail.shift();
 
-      // 1. Side Pong Bat Bounce (Supercharges shot with 2x Bank Damage!)
+      // 1. Side Pong Bat Bounce (Rewards Bank-Shot Skill with 1.75x Damage!)
       const padHit = checkPaddleHit(shot.x, shot.y, oR);
       if (padHit) {
-        shot.vx = Math.abs(shot.vx) * padHit.nx * 1.08;
-        shot.vy -= 38 * S;
+        shot.vx = Math.abs(shot.vx) * padHit.nx * 1.1;
+        shot.vy -= 42 * S;
         shot.x += padHit.nx * 6;
         shot.banked = true;
+        shot.guardHits = 0; // Safe friendly bank!
         lastShotWasBanked = true;
         sfx.playPaddleBank();
         spawnBurst(shot.x, shot.y, '#38bdf8', 12, 0.85);
-        spawnPopup(shot.x - padHit.nx * 36, shot.y, '🏓 BANK 2x!', '#85f2ff', true);
+        spawnPopup(shot.x - padHit.nx * 36, shot.y, '🏓 BANK SHOT!', '#85f2ff', true);
       }
 
       // 2. Floating Mid-Field Deflector Bounce
@@ -1464,65 +1592,65 @@ function frame(now) {
         spawnBurst(shot.x, shot.y, '#ffe066', 8, 0.7);
       }
 
-      // 3. Spinning Guard Arm Deflection
+      // 3. Guard Arm Deflection
       if (!shot.phase) {
         const wn = checkWardHit(shot.x, shot.y, oR);
         if (wn) {
           const dot = shot.vx * wn.nx + shot.vy * wn.ny;
           shot.vx -= 1.88 * dot * wn.nx;
           shot.vy -= 1.88 * dot * wn.ny;
-          shot.x += wn.nx * 5;
-          shot.y += wn.ny * 5;
-          shot.bouncedGuard = true;
+          shot.x += wn.nx * 6;
+          shot.y += wn.ny * 6;
+          shot.guardHits++;
           sfx.playBounce();
-          spawnBurst(shot.x, shot.y, WORLDS[worldIdx].bumperHi, 7, 0.6);
+          spawnBurst(shot.x, shot.y, wn.iron ? '#cbd5e1' : WORLDS[worldIdx].bumperHi, 8, 0.65);
         }
       }
 
-      // 4. Check Deflected-Back Penalty Crossing Bottom Danger Line!
-      if (shot.leftSafeZone && shot.bouncedGuard && shot.y > s.y - 12 * S && shot.vy > 35) {
+      // 4. Deflected-Back Penalty (bounced off Guard & knocked back below danger line!)
+      if (shot.leftSafeZone && shot.guardHits > 0 && shot.y > s.y - 26 * S && shot.vy > 20) {
         phaseActive = false;
         shot = null;
-        loseHeart('Shot Deflected Back!');
+        loseHeart('Deflected Back by Guard!');
         resolveT = 0.05;
       } else {
-        // 5. Check Capture OR Super-Launcher Smash-Through!
-        let cap = d <= cR + oR + 2;
+        // 5. Check Direct Core Weak-Spot Hit OR Ball Stack Impact!
+        const hitBareCore = d <= cR + oR + 2;
+        let hitOrb = false;
         let hitCol = shot.col;
-        let hitSpecialJackpot = false;
-        let hitSpecialLightning = null;
+        let snipedJackpot = false;
+        let snipedLightning = null;
 
-        if (!cap) {
+        if (!hitBareCore) {
           for (let k = 0; k < orbs.length; k++) {
             const o = orbs[k];
             if (Math.hypot(o.x - shot.x, o.y - shot.y) <= oR * 2.02) {
               if (o.jackpot) {
-                hitSpecialJackpot = true;
+                snipedJackpot = true;
                 orbs.splice(k, 1);
-                cap = true;
+                hitOrb = true;
                 break;
               }
               if (o.lightning) {
-                hitSpecialLightning = o.col;
+                snipedLightning = o.col;
                 orbs.splice(k, 1);
-                cap = true;
+                hitOrb = true;
                 break;
               }
 
-              // SUPER DRAGON PERK: Smash straight through 1st outer blocker ball!
-              if (shot.smashesLeft > 0 && o.col !== shot.col && !shot.wild) {
+              // Super Dragon Launcher Perk: Smashes through 1 outer blocker ball!
+              if (shot.smashesLeft > 0 && (o.stone || (o.col !== shot.col && !shot.wild))) {
                 shot.smashesLeft--;
                 sfx.playSmashThrough();
-                spawnBurst(o.x, o.y, BALL_STYLES[o.col % BALL_STYLES.length].hi, 16, 1.15);
+                spawnBurst(o.x, o.y, o.stone ? '#94a3b8' : BALL_STYLES[o.col % BALL_STYLES.length].hi, 16, 1.15);
                 spawnPopup(o.x, o.y - 10, '🐉 LAYER SMASH!', '#ffb703');
                 orbs.splice(k, 1);
                 shot.vx *= 0.82;
                 shot.vy *= 0.82;
-                shield = Math.max(0, shield - 6);
                 break;
               }
 
-              cap = true;
+              hitOrb = true;
               o.vx += shot.vx * 0.22;
               o.vy += shot.vy * 0.22;
               o.jelly = 0.75;
@@ -1532,7 +1660,36 @@ function frame(now) {
           }
         }
 
-        if (cap) {
+        if (hitBareCore) {
+          // 🎯 CRITICAL WEAK-SPOT HIT ON EXPOSED 3D BOSS CORE!
+          // Reward carving a tunnel through the armor layers!
+          phaseActive = false;
+          shotHitCoreDirect = true;
+          streak++;
+          const launcher = LAUNCHERS[launcherIdx];
+          const critDmg = Math.round(34 * launcher.powerMul * (shot.banked ? 1.65 : 1) * (streak >= 3 ? 1.35 : 1));
+          bossHp = Math.max(0, bossHp - critDmg);
+          score += critDmg * 60;
+
+          threeLayer.triggerBossHit();
+          sfx.playExplosion();
+          hitStop = 0.06;
+          shake = 14;
+          triggerFlash('#ffe066', 0.35);
+          spawnBurst(shot.x, shot.y, '#ffd84d', 26, 1.3);
+          spawnRing(c.x, c.y, '#ffd84d', 95 * S);
+          spawnPopup(
+            c.x,
+            c.y - 24,
+            `🎯 DIRECT CORE CRIT! -${critDmg} HP!`,
+            '#ffe066',
+            true
+          );
+
+          shot = null;
+          syncHud();
+          resolveT = 0.08;
+        } else if (hitOrb) {
           phaseActive = false;
           const sx = shot.x;
           const sy = shot.y;
@@ -1543,20 +1700,21 @@ function frame(now) {
             vy: shot.vy * 0.12,
             col: hitCol,
             wild: shot.wild,
+            stone: false,
             nova: false,
             hp: 1,
             jelly: 1.0
           });
           shot = null;
-          if (hitSpecialJackpot) {
+          if (snipedJackpot) {
             shotScoredMatch = true;
             streak++;
             triggerJackpotSpectacle(sx, sy);
           }
-          if (hitSpecialLightning !== null) {
+          if (snipedLightning !== null) {
             shotScoredMatch = true;
             streak++;
-            triggerLightningWipe(sx, sy, hitSpecialLightning);
+            triggerLightningWipe(sx, sy, snipedLightning);
           }
           syncHud();
           resolveT = 0.08;
@@ -1568,7 +1726,7 @@ function frame(now) {
       }
     }
 
-    // Settled Orbs: Orbiting Cluster Rotation + Spherical Gravity + 4-Pass Rigid Packing
+    // Orbiting Cluster Rotation + Spherical Gravity + 4-Pass Packing
     const spinRate = spec.clusterSpin * (slowTimer > 0 ? 0.25 : 1.0);
     for (const o of orbs) {
       if (spinRate !== 0) {
@@ -1676,7 +1834,6 @@ function frame(now) {
     ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
   }
 
-  // Playfield Arena Contrast Backdrop
   const boardGrad = ctx.createRadialGradient(c.x, c.y, cR * 0.5, c.x, c.y, dangerR() + 16);
   boardGrad.addColorStop(0, 'rgba(7, 18, 42, 0.55)');
   boardGrad.addColorStop(0.82, 'rgba(7, 18, 42, 0.36)');
@@ -1686,43 +1843,41 @@ function frame(now) {
   ctx.arc(c.x, c.y, dangerR() + 16, 0, Math.PI * 2);
   ctx.fill();
 
-  // Max Cluster Overload Ring
   const isOverloaded = overloadTimer > 0;
   ctx.strokeStyle = isOverloaded ? '#ff294d' : 'rgba(255, 255, 255, 0.16)';
   ctx.setLineDash([6, 6]);
-  ctx.lineWidth = isOverloaded ? 3 : 1.5;
+  ctx.lineWidth = isOverloaded ? 3.2 : 1.5;
   ctx.beginPath();
   ctx.arc(c.x, c.y, dangerR(), 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Bottom Deflection Danger Line Warning (when shot has bounced off guard!)
-  if (shot && shot.bouncedGuard) {
-    ctx.strokeStyle = 'rgba(255, 59, 92, 0.65)';
+  if (shot && shot.guardHits > 0) {
+    ctx.strokeStyle = 'rgba(255, 59, 92, 0.72)';
     ctx.setLineDash([8, 6]);
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(24, s.y - 12 * S);
-    ctx.lineTo(W - 24, s.y - 12 * S);
+    ctx.moveTo(24, s.y - 26 * S);
+    ctx.lineTo(W - 24, s.y - 26 * S);
     ctx.stroke();
     ctx.setLineDash([]);
   }
 
+  // Glowing Golden Weak-Spot Ring around 3D Boss Core (signals direct Core Crits!)
   if (!won) {
-    ctx.strokeStyle = 'rgba(255, 208, 88, 0.55)';
-    ctx.lineWidth = 3 * S;
+    ctx.strokeStyle = 'rgba(255, 214, 70, 0.72)';
+    ctx.lineWidth = 3.2 * S;
     ctx.beginPath();
     ctx.arc(c.x, c.y, cR, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // Side Pong Bats & Floating Deflectors
   drawPongPaddlesAndFloatPegs();
 
-  // Cartoon-3D Beveled Expanding Guard Bumpers
+  // Cartoon-3D Beveled Expanding Guard Bumpers (plus Dark-Iron Shields on Bank Stages!)
   if (!won) {
     wards.forEach((w) => {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.11)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.arc(c.x, c.y, w.curR, 0, Math.PI * 2);
@@ -1731,22 +1886,23 @@ function frame(now) {
       ctx.save();
       ctx.globalAlpha = phaseActive ? 0.35 : 1;
       ctx.lineCap = 'round';
-      ctx.strokeStyle = world.bumperStroke;
-      ctx.lineWidth = 11 * S;
+      ctx.strokeStyle = w.iron ? '#0f172a' : world.bumperStroke;
+      ctx.lineWidth = 11.5 * S;
       ctx.beginPath();
       ctx.arc(c.x, c.y, w.curR, w.a - w.arc, w.a + w.arc);
       ctx.stroke();
-      ctx.strokeStyle = world.bumperMid;
-      ctx.lineWidth = 7 * S;
+
+      ctx.strokeStyle = w.iron ? '#64748b' : world.bumperMid;
+      ctx.lineWidth = 7.2 * S;
       ctx.stroke();
-      ctx.strokeStyle = world.bumperHi;
-      ctx.lineWidth = 2.6 * S;
+
+      ctx.strokeStyle = w.iron ? '#e2e8f0' : world.bumperHi;
+      ctx.lineWidth = 2.5 * S;
       ctx.stroke();
       ctx.restore();
     });
   }
 
-  // Settled Multi-Layer Cartoon-3D Balls + Falling Sky-Drop Balls
   for (const o of orbs) {
     const wave = o.jelly > 0 ? Math.sin(o.jelly * 18) * o.jelly * 0.22 : 0;
     drawCartoon3DBall(o.x, o.y, oR, o, now, 1 + wave, 1 - wave * 0.85, 0);
@@ -1755,7 +1911,7 @@ function frame(now) {
     drawCartoon3DBall(fo.x, fo.y, oR, fo, now, 0.94, 1.06, 0);
   }
 
-  // Curved Orbital Trajectory Dots (Previews Pong Bat & Peg Bank Shots too!)
+  // Curved Orbital Trajectory Dots
   let pullX = s.x;
   let pullY = s.y;
   if (dragging && !shot && !won && !lost) {
@@ -1781,8 +1937,8 @@ function frame(now) {
 
       const pad = checkPaddleHit(px, py, oR * 0.8);
       if (pad) {
-        vx = Math.abs(vx) * pad.nx * 1.08;
-        vy -= 38 * S;
+        vx = Math.abs(vx) * pad.nx * 1.1;
+        vy -= 42 * S;
         px += pad.nx * 6;
         previewBanked = true;
       }
@@ -1813,7 +1969,6 @@ function frame(now) {
     ctx.globalAlpha = 1;
   }
 
-  // Launcher + Next Ball Preview
   drawCartoonLauncher(s, aimAngle, pullX, pullY, now);
 
   if (!won && !lost && moves > 0) {
@@ -1827,7 +1982,6 @@ function frame(now) {
     drawCartoon3DBall(s.x + 52 * S, s.y + 10, 9.6 * S, { col: nxtCol }, now);
   }
 
-  // Active Flying Shot
   if (shot) {
     const st = BALL_STYLES[shot.col % BALL_STYLES.length];
     const isFever = streak >= 3 || shot.banked;
@@ -1843,7 +1997,6 @@ function frame(now) {
     drawCartoon3DBall(shot.x, shot.y, oR, shot, now, 0.9, 1.13, flightAng);
   }
 
-  // Jagged Lightning Arcs (Jackpot & Lightning Wipes!)
   lightningArcs.forEach((la) => {
     ctx.save();
     ctx.strokeStyle = la.color;
@@ -1859,7 +2012,6 @@ function frame(now) {
     ctx.restore();
   });
 
-  // Shockwaves & Particles
   rings.forEach((r) => {
     ctx.strokeStyle = r.c;
     ctx.globalAlpha = Math.max(0, r.life);
@@ -1882,7 +2034,6 @@ function frame(now) {
   });
   ctx.globalAlpha = 1;
 
-  // Outlined Cartoon Popups
   popups.forEach((p) => {
     ctx.font = p.big
       ? `900 ${Math.round(17 * S)}px 'Fredoka', system-ui, sans-serif`
