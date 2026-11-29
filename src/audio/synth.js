@@ -1,9 +1,10 @@
-// Procedural Web Audio Dopamine Synthesizer + Hypnotic Clockwork BGM (zero external assets)
+// Procedural Web Audio Dopamine Synthesizer + Dynamic Fever BGM
 class SoundEngine {
   constructor() {
     this.ctx = null;
     this.enabled = true;
     this.bgmEnabled = true;
+    this.feverActive = false;
     this.bgmTimer = null;
     this.bgmStep = 0;
     this.scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
@@ -28,13 +29,14 @@ class SoundEngine {
     if (this.bgmTimer) clearInterval(this.bgmTimer);
     this.bgmTimer = setInterval(() => {
       if (!this.enabled || !this.bgmEnabled || !this.ctx || this.ctx.state !== 'running') return;
-      const n = this.bgmArp[this.bgmStep % this.bgmArp.length];
-      this.playTone({ freq: n, type: 'sine', duration: 0.36, gain: 0.026 });
-      this.playTone({ freq: n * 2, type: 'triangle', duration: 0.16, gain: 0.011, delay: 0.02 });
-      if (this.bgmStep % 8 === 0) this.playTone({ freq: 130.81, type: 'triangle', duration: 1.4, gain: 0.032 });
-      if (this.bgmStep % 8 === 4) this.playTone({ freq: 146.83, type: 'triangle', duration: 1.4, gain: 0.028 });
+      const mul = this.feverActive ? 1.5 : 1.0;
+      const n = this.bgmArp[this.bgmStep % this.bgmArp.length] * mul;
+      this.playTone({ freq: n, type: 'sine', duration: 0.3, gain: this.feverActive ? 0.036 : 0.025 });
+      this.playTone({ freq: n * 2, type: 'triangle', duration: 0.14, gain: 0.012, delay: 0.02 });
+      if (this.bgmStep % 8 === 0) this.playTone({ freq: 130.81, type: 'triangle', duration: 1.2, gain: 0.032 });
+      if (this.bgmStep % 8 === 4) this.playTone({ freq: 146.83, type: 'triangle', duration: 1.2, gain: 0.028 });
       this.bgmStep++;
-    }, 320);
+    }, 280);
   }
 
   toggle() {
@@ -70,9 +72,9 @@ class SoundEngine {
 
   playLaunch(heavy = false) {
     if (heavy) {
-      this.playTone({ freq: 145, slideTo: 540, type: 'sawtooth', duration: 0.22, gain: 0.13 });
+      this.playTone({ freq: 150, slideTo: 580, type: 'sawtooth', duration: 0.22, gain: 0.13 });
     } else {
-      this.playTone({ freq: 240, slideTo: 640, type: 'triangle', duration: 0.16, gain: 0.12 });
+      this.playTone({ freq: 245, slideTo: 650, type: 'triangle', duration: 0.16, gain: 0.12 });
     }
   }
 
@@ -81,24 +83,37 @@ class SoundEngine {
   }
 
   playBounce() {
-    this.playTone({ freq: 1180, slideTo: 880, type: 'sine', duration: 0.12, gain: 0.1 });
+    this.playTone({ freq: 1180, slideTo: 880, type: 'sine', duration: 0.11, gain: 0.1 });
+  }
+
+  playPaddleBank() {
+    this.playTone({ freq: 440, slideTo: 1320, type: 'triangle', duration: 0.18, gain: 0.15 });
+    this.playTone({ freq: 880, slideTo: 1760, type: 'sine', duration: 0.15, gain: 0.09, delay: 0.02 });
+  }
+
+  playSmashThrough() {
+    this.playTone({ freq: 220, slideTo: 65, type: 'sawtooth', duration: 0.16, gain: 0.16 });
+    this.playTone({ freq: 1046.5, slideTo: 1567.98, type: 'triangle', duration: 0.14, gain: 0.11 });
+  }
+
+  playLifeLost() {
+    this.playTone({ freq: 310, slideTo: 95, type: 'sawtooth', duration: 0.38, gain: 0.16 });
+    this.playTone({ freq: 220, slideTo: 72, type: 'triangle', duration: 0.42, gain: 0.14, delay: 0.08 });
+  }
+
+  playJackpot() {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0];
+    notes.forEach((f, i) => {
+      this.playTone({ freq: f, type: 'sine', duration: 0.36, gain: 0.15, delay: i * 0.055 });
+      this.playTone({ freq: f * 1.5, type: 'triangle', duration: 0.22, gain: 0.07, delay: i * 0.055 + 0.02 });
+    });
+    this.playTone({ freq: 110, slideTo: 42, type: 'sawtooth', duration: 0.45, gain: 0.16 });
   }
 
   playBooster() {
     [440, 660, 880, 1320].forEach((f, i) => {
       this.playTone({ freq: f, type: 'triangle', duration: 0.18, gain: 0.09, delay: i * 0.04 });
     });
-  }
-
-  playRatchet() {
-    this.playTone({ freq: 175, slideTo: 92, type: 'triangle', duration: 0.09, gain: 0.16 });
-    this.playTone({ freq: 720, slideTo: 420, type: 'sine', duration: 0.06, gain: 0.07, delay: 0.03 });
-  }
-
-  playPrismTick(index = 0) {
-    const f = this.scale[index % this.scale.length];
-    this.playTone({ freq: f, type: 'sine', duration: 0.16, gain: 0.1 });
-    this.playTone({ freq: f * 2, type: 'triangle', duration: 0.1, gain: 0.04 });
   }
 
   playCombo(chainIndex = 0) {

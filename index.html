@@ -15,7 +15,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
-      content="Astra Sling — Curve cartoon 3D orbs through orbital gravity around rotating 3D Boss Relics!"
+      content="Astra Sling — Curve cartoon 3D orbs off side paddles and through orbital gravity to shatter 3D Boss Relics!"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -29,6 +29,9 @@
       <!-- Layer 1: Illustrated Cartoon 3D World Background -->
       <div id="bg-layer" class="bg-layer"></div>
 
+      <!-- Fever Streak Golden Screen Border Aura -->
+      <div id="fever-aura" class="fever-aura"></div>
+
       <!-- Layer 2: Transparent Three.js WebGL Layer ("A Touch of 3D" Boss & 3D Cannon) -->
       <div id="three-layer" class="three-layer" aria-hidden="true"></div>
 
@@ -38,13 +41,13 @@
       <!-- Clean Mobile Game Top Bar -->
       <header class="mobile-top-bar">
         <div class="moves-pill" title="Moves Remaining">
-          <span class="moves-count" id="ui-moves">15</span>
+          <span class="moves-count" id="ui-moves">16</span>
           <span class="moves-caption">MOVES</span>
         </div>
 
-        <button id="btn-stage-cycle" class="stage-banner" type="button" title="Tap to preview next World">
+        <button id="btn-stage-cycle" class="stage-banner" type="button" title="Tap to preview next Level">
           <div class="stage-title-row">
-            <span id="ui-stage-label">LEVEL 1 • SKY CITADEL</span>
+            <span id="ui-stage-label">LV 1 • SKY CITADEL ▸</span>
           </div>
           <div class="shield-track">
             <div id="ui-shield-fill" class="shield-fill" style="width: 100%"></div>
@@ -62,6 +65,19 @@
           </button>
         </div>
       </header>
+
+      <!-- Secondary Status Strip: Lives (Hearts), Hot Streak Meter & Sky-Drop Timer -->
+      <div class="status-strip">
+        <div class="status-chip" id="ui-hearts" title="Deflected shots or Cluster Overload cost a Heart!">
+          ❤️❤️❤️
+        </div>
+        <div class="status-chip is-streak" id="ui-streak">
+          STREAK x0
+        </div>
+        <div class="status-chip" id="ui-drop-timer">
+          ☄️ DROP: 3
+        </div>
+      </div>
 
       <!-- Clean Mobile Game Bottom Booster & Launcher Tray -->
       <footer class="mobile-bottom-tray">
@@ -94,7 +110,7 @@
         </button>
       </footer>
 
-      <!-- Stage Clear Celebration Modal -->
+      <!-- Stage Clear / Game Over Modal -->
       <div id="win-modal" class="win-modal is-hidden" role="dialog" aria-labelledby="win-heading">
         <div class="win-plaque">
           <div class="win-ribbon" id="win-stars">★ ★ ★</div>
