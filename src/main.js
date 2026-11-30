@@ -309,6 +309,8 @@ let nxtCol = 1;
 let dragging = false;
 let aimCancelled = false;
 let dragMovedEnough = false;
+let dragStartedAbove = false;
+let aimPowerFrac = 0;
 let aimVel = { x: 0, y: 0 };
 let combo = 0;
 let resolveT = 0;
@@ -1927,24 +1929,23 @@ function triggerVictory() {
   }, 1150);
 }
 
-// --- Pointer / Thumb Aiming & Pull-Back Cancel ---
-const cancelZonePos = () => ({ x: slingPos().x - 56 * S, y: slingPos().y + 10 });
-
+// --- Pointer / Thumb Aiming (Slide Back Up to Ease Power Down & Release Without Firing!) ---
 function ptFromEvent(e) {
   const r = canvas.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 
-function cancelPulledShot(showToast = true) {
+function cancelPulledShot(showToast = false) {
   if (!dragging) return;
   const s = slingPos();
   dragging = false;
   aimCancelled = false;
   dragMovedEnough = false;
+  aimPowerFrac = 0;
   aimVel = { x: 0, y: 0 };
   if (showToast) {
     sfx.playSwap();
-    spawnPopup(s.x, s.y - 38 * S, '✕ Shot Cancelled', '#cbd5e1');
+    spawnPopup(s.x, s.y - 38 * S, 'Shot Cancelled', '#cbd5e1');
   }
 }
 
@@ -1970,15 +1971,6 @@ canvas.addEventListener('pointerdown', (e) => {
   if (menuOpen || tutorialModalOpen || levelSelectOpen || won || lost || shot || moves <= 0) return;
   const p = ptFromEvent(e);
   const s = slingPos();
-  const cz = cancelZonePos();
-
-  // Second-finger tap on Cancel bubble while pulling back cancels immediately!
-  if (dragging) {
-    if (Math.hypot(p.x - cz.x, p.y - cz.y) < 30 * S) {
-      cancelPulledShot(true);
-    }
-    return;
-  }
 
   if (Math.hypot(p.x - (s.x + 52 * S), p.y - (s.y + 10)) < 25 * S) {
     swapColors();
@@ -1989,6 +1981,8 @@ canvas.addEventListener('pointerdown', (e) => {
   dragging = true;
   aimCancelled = false;
   dragMovedEnough = false;
+  dragStartedAbove = p.y < s.y - 28 * S;
+  aimPowerFrac = 0;
   updateAim(p);
 });
 
@@ -1999,65 +1993,70 @@ canvas.addEventListener('pointermove', (e) => {
 
 function updateAim(p) {
   const s = slingPos();
-  const cz = cancelZonePos();
   const launcher = getActiveLauncher();
-
-  const distSling = Math.hypot(p.x - s.x, p.y - s.y);
-  if (distSling > 24 * S) {
-    dragMovedEnough = true;
-  }
-
-  // Cancel pulled-back sling if player slides onto ✕ CANCEL bubble, back into sling center, or down into bottom tray!
-  const onCancelBtn = Math.hypot(p.x - cz.x, p.y - cz.y) <= 27 * S;
-  const backInSling = dragMovedEnough && distSling <= 23 * S;
-  const draggedToBottomEdge = p.y >= H - 72;
-
-  if (onCancelBtn || backInSling || draggedToBottomEdge) {
-    aimCancelled = true;
-    aimVel = { x: 0, y: 0 };
-    return;
-  }
-
-  // Also keep resting tap right on sling neutral until pulled out
-  if (!dragMovedEnough && distSling <= 18 * S) {
-    aimCancelled = true;
-    aimVel = { x: 0, y: 0 };
-    return;
-  }
-
-  aimCancelled = false;
-  let dx = s.x - p.x;
-  let dy = s.y - p.y;
-
-  if (p.y < s.y - 24) {
-    dx = (p.x - s.x) * 0.58;
-    dy = (p.y - s.y) * 0.58;
-  }
-
-  const len = Math.hypot(dx, dy);
   const maxP = 86;
-  if (len > maxP) {
-    dx = (dx / len) * maxP;
-    dy = (dy / len) * maxP;
+  const minFirePull = 17;
+
+  if (!dragStartedAbove) {
+    // Standard Pull-Back Slingshot: pulling down stretches power; sliding back up eases power down to 0!
+    const pullDown = p.y - s.y;
+    if (pullDown <= 5 * S) {
+      aimPowerFrac = 0;
+      aimCancelled = true;
+      aimVel = { x: 0, y: 0 };
+      return;
+    }
+
+    const dx = s.x - p.x;
+    const dy = s.y - p.y;
+    const vGate = Math.min(1, Math.max(0, (pullDown - 5 * S) / (19 * S)));
+    const rawLen = Math.min(maxP, Math.hypot(dx, dy));
+    const effLen = rawLen * vGate;
+
+    if (effLen > 20) dragMovedEnough = true;
+
+    const dirDy = Math.min(dy, -14 * S);
+    const uLen = Math.max(0.001, Math.hypot(dx, dirDy));
+    aimPowerFrac = effLen / maxP;
+    aimCancelled = effLen < minFirePull;
+    aimVel = {
+      x: (dx / uLen) * effLen * launcher.speed * S,
+      y: (dirDy / uLen) * effLen * launcher.speed * S
+    };
+  } else {
+    // Point-Above Mode (if drag started well above the slingshot): sliding down toward sling eases power to 0!
+    const dx = (p.x - s.x) * 0.58;
+    const dy = (p.y - s.y) * 0.58;
+    if (dy >= -6 * S) {
+      aimPowerFrac = 0;
+      aimCancelled = true;
+      aimVel = { x: 0, y: 0 };
+      return;
+    }
+
+    const effLen = Math.min(maxP, Math.hypot(dx, dy));
+    if (effLen > 20) dragMovedEnough = true;
+
+    const dirDy = Math.min(dy, -12 * S);
+    const uLen = Math.max(0.001, Math.hypot(dx, dirDy));
+    aimPowerFrac = effLen / maxP;
+    aimCancelled = effLen < minFirePull;
+    aimVel = {
+      x: (dx / uLen) * effLen * launcher.speed * S,
+      y: (dirDy / uLen) * effLen * launcher.speed * S
+    };
   }
-  if (dy > -16) dy = -16;
-  aimVel = { x: dx * launcher.speed * S, y: dy * launcher.speed * S };
 }
 
 canvas.addEventListener('pointerup', () => {
   if (!dragging) return;
-  const wasCancelled = aimCancelled;
-  const hadPulled = dragMovedEnough;
+  const tooLowToFire = aimCancelled || aimPowerFrac < 17 / 86;
   dragging = false;
   aimCancelled = false;
   dragMovedEnough = false;
+  aimPowerFrac = 0;
 
-  if (wasCancelled || Math.hypot(aimVel.x, aimVel.y) < 65 * S) {
-    if (wasCancelled && hadPulled) {
-      const s = slingPos();
-      sfx.playSwap();
-      spawnPopup(s.x, s.y - 38 * S, '✕ Shot Cancelled', '#cbd5e1');
-    }
+  if (tooLowToFire || Math.hypot(aimVel.x, aimVel.y) < 60 * S) {
     aimVel = { x: 0, y: 0 };
     return;
   }
@@ -3369,7 +3368,8 @@ function computeAimPreview(c, s, cR, oR, GM, launcher, elapsed) {
       }
     }
 
-    const maxNormalSteps = previewBanked ? maxSteps : launcher.aimSteps + 12;
+    const scaledSteps = Math.max(3, Math.round((launcher.aimSteps + 12) * Math.pow(Math.max(0.05, aimPowerFrac), 1.2)));
+    const maxNormalSteps = previewBanked && !aimCancelled ? Math.round(maxSteps * Math.max(0.35, aimPowerFrac)) : scaledSteps;
     if (i > maxNormalSteps) break;
 
     if (i % 2 === 0 || stopHere) {
@@ -4141,9 +4141,15 @@ function frame(now) {
 
   let aimAngle = 0;
   let aimPreview = null;
-  if (dragging && !aimCancelled && !shot && !won && !lost && !menuOpen && !tutorialModalOpen && !levelSelectOpen) {
+  if (dragging && aimPowerFrac > 0.04 && !shot && !won && !lost && !menuOpen && !tutorialModalOpen && !levelSelectOpen) {
     aimAngle = Math.atan2(aimVel.x, -aimVel.y) * 0.58;
     aimPreview = computeAimPreview(c, s, cR, oR, GM, launcher, elapsed);
+    if (aimCancelled) {
+      // Below fire threshold: show only dim shrinking stub dots (no target lock reticle) so you feel it won't fire!
+      aimPreview.targetReticle = null;
+      aimPreview.ghostRailWait = null;
+      aimPreview.scoopArcWard = null;
+    }
   }
 
   threeLayer.render({
@@ -4426,9 +4432,11 @@ function frame(now) {
 
     aimPreview.dots.forEach((d, idx) => {
       const dotR = d.kind === 'blocked' ? 5.6 * S : Math.max(2.3, 4.5 - d.frac * 2.0) * S;
-      ctx.globalAlpha = Math.max(0.28, (1 - d.frac * 0.72) * 0.96);
-      ctx.fillStyle =
-        d.kind === 'scoop'
+      const baseAlpha = aimCancelled ? 0.35 : 0.96;
+      ctx.globalAlpha = Math.max(0.18, (1 - d.frac * 0.72) * baseAlpha);
+      ctx.fillStyle = aimCancelled
+        ? '#94a3b8'
+        : d.kind === 'scoop'
           ? '#fde047'
           : d.kind === 'blocked'
             ? '#ff3b5c'
@@ -4489,46 +4497,6 @@ function frame(now) {
   }
 
   drawCartoonLauncher(s, aimAngle, pullX, pullY, now);
-
-  // Pull-Back Shot Cancel Bubble (Left of Sling) & Release-to-Cancel Callout!
-  if (dragging && !shot && !won && !lost && moves > 0) {
-    const cz = cancelZonePos();
-    ctx.save();
-    if (aimCancelled) {
-      ctx.shadowColor = '#ff4d6a';
-      ctx.shadowBlur = 14;
-    }
-    ctx.fillStyle = aimCancelled ? 'rgba(225, 29, 72, 0.92)' : 'rgba(18, 28, 56, 0.86)';
-    ctx.strokeStyle = aimCancelled ? '#ffe4e6' : 'rgba(255, 113, 133, 0.72)';
-    ctx.lineWidth = aimCancelled ? 2.6 : 1.9;
-    ctx.beginPath();
-    ctx.arc(cz.x, cz.y, (aimCancelled ? 17.5 : 15) * S, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.font = `900 ${Math.round(12 * S)}px 'Fredoka', sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('✕', cz.x, cz.y + 0.5 * S);
-
-    ctx.font = `900 ${Math.round(7.8 * S)}px 'Fredoka', sans-serif`;
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#06122b';
-    ctx.strokeText('CANCEL', cz.x, cz.y + 22 * S);
-    ctx.fillStyle = aimCancelled ? '#ffe4e6' : '#fda4af';
-    ctx.fillText('CANCEL', cz.x, cz.y + 22 * S);
-
-    if (aimCancelled && dragMovedEnough) {
-      ctx.font = `900 ${Math.round(11 * S)}px 'Fredoka', sans-serif`;
-      ctx.lineWidth = 3.8;
-      ctx.strokeStyle = 'rgba(6, 14, 34, 0.95)';
-      ctx.strokeText('✕ RELEASE TO CANCEL SHOT', s.x, s.y - 40 * S);
-      ctx.fillStyle = '#fda4af';
-      ctx.fillText('✕ RELEASE TO CANCEL SHOT', s.x, s.y - 40 * S);
-    }
-    ctx.restore();
-  }
 
   // Next-Ball Preview + Remaining Limited Swaps Tag!
   if (!won && !lost && moves > 0) {
