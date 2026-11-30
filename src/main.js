@@ -22,6 +22,8 @@ const uiHearts = document.getElementById('ui-hearts');
 const uiStreak = document.getElementById('ui-streak');
 const uiDropTimer = document.getElementById('ui-drop-timer');
 
+const btnStagePrev = document.getElementById('btn-stage-prev');
+const btnStageSelect = document.getElementById('btn-stage-select');
 const btnStageCycle = document.getElementById('btn-stage-cycle');
 const btnMenu = document.getElementById('btn-menu');
 const btnNotify = document.getElementById('btn-notify');
@@ -52,8 +54,15 @@ const btnExitTutorial = document.getElementById('btn-exit-tutorial');
 
 const mainMenu = document.getElementById('main-menu');
 const btnMenuPlay = document.getElementById('btn-menu-play');
+const btnMenuLevels = document.getElementById('btn-menu-levels');
 const btnMenuTutorial = document.getElementById('btn-menu-tutorial');
 const btnMenuPractice = document.getElementById('btn-menu-practice');
+
+const levelSelectModal = document.getElementById('level-select-modal');
+const lvlUnlockedPill = document.getElementById('lvl-unlocked-pill');
+const btnLvlClose = document.getElementById('btn-lvl-close');
+const btnJumpLatest = document.getElementById('btn-jump-latest');
+const levelGrid = document.getElementById('level-grid');
 
 const tutorialModal = document.getElementById('tutorial-modal');
 const tutStepPill = document.getElementById('tut-step-pill');
@@ -274,6 +283,7 @@ const MAX_SWAPS_PER_STAGE = 3;
 let swapsLeft = MAX_SWAPS_PER_STAGE;
 let menuOpen = true;
 let tutorialModalOpen = false;
+let levelSelectOpen = false;
 let isTrainingMode = false;
 let trainingPhase = 0;
 let savedCampaignLevel = level;
@@ -321,13 +331,14 @@ let slowTimer = 0;
 let phaseActive = false;
 let wildActive = false;
 
-function saveProgress(overrideLevel = level) {
-  highestLevel = Math.max(highestLevel, overrideLevel);
+function saveProgress(overrideLevel = isTrainingMode ? savedCampaignLevel : level) {
+  const safeLvl = isTrainingMode ? savedCampaignLevel : overrideLevel;
+  highestLevel = Math.max(highestLevel, safeLvl);
   try {
     localStorage.setItem(
       SAVE_KEY,
       JSON.stringify({
-        level: overrideLevel,
+        level: safeLvl,
         highestLevel,
         unlockedLaunchers,
         coins,
@@ -447,11 +458,11 @@ function buildLevelSpec(lvl) {
   const isPinata = cycle === 4 && lvl >= 5;
   const isBankStage = lvl >= 9 && cycle === 3;
 
-  // Linked Contraptions debut smoothly across Lv 2-5, then synergize across Lv 6-100!
-  const hasPaddles = lvl === 3 || isBankStage || (lvl >= 6 && (cycle === 1 || cycle === 3));
-  const hasPipes = lvl === 4 || (lvl >= 7 && (cycle === 1 || cycle === 3 || cycle === 4));
-  const hasSpirals = lvl === 5 || (lvl >= 8 && (cycle === 2 || cycle === 4));
-  const hasFloatPegs = lvl === 4 || (lvl >= 6 && (cycle === 0 || cycle === 2));
+  // Pong Bats on dedicated skill/bank stages; Tunnels & Spirals only on select non-bat feature levels!
+  const hasPaddles = lvl === 3 || isBankStage || (lvl >= 7 && (cycle === 1 || cycle === 3));
+  const hasPipes = !hasPaddles && (lvl === 5 || (lvl >= 11 && lvl % 6 === 5));
+  const hasSpirals = !hasPaddles && !hasPipes && (lvl === 8 || (lvl >= 15 && lvl % 7 === 1));
+  const hasFloatPegs = !hasPaddles && (lvl === 6 || (lvl >= 12 && lvl % 5 === 2));
 
   // Colors: 3 colors on Lv 1-2 for instant readability, 4 colors Lv 3-11, 5 colors Lv 12+
   const colorCount = lvl <= 2 ? 3 : lvl < 12 ? 4 : 5;
@@ -575,12 +586,14 @@ function updateObjectiveBanner() {
     tip = '🥄 CATCHER SCOOP: Shoot into the open cup—it catches & drops on top of the round!';
   } else if (level === 3) {
     tip = '🏓 PONG BATS: Aim at a moving bat—fire when 🎯 TARGET LOCK lights up!';
-  } else if (level === 4) {
-    tip = '🎺 WARP PIPE & ⚙️ SWITCH: Shoot into IN pipe to pop out behind guards!';
   } else if (level === 5) {
-    tip = '🌀 SPIRAL VORTEX: Shoot into the swirl to slingshot out the twin exit & reverse guards!';
+    tip = '🎺 WARP PIPE: Shoot into the upper IN pipe to pop out behind guards!';
+  } else if (level === 6) {
+    tip = '⚙️ GEAR SWITCH: Bounce off switches to stun guards & magnetize scoops!';
+  } else if (level === 8) {
+    tip = '🌀 SPIRAL VORTEX: Shoot into the swirl to slingshot out & flip guard spin!';
   } else if (spec.isBankStage) {
-    tip = '🛡️ IRON SHIELD: Hit Linked Pong Bats (cracks shield!), Scoop, or Pipe to bypass!';
+    tip = '🛡️ IRON SHIELD: Hit Linked Pong Bats (cracks shield!) or use the Scoop!';
   }
 
   if (tip) {
@@ -601,12 +614,12 @@ function syncHud() {
       ? `LV ${level}/${TOTAL_CAMPAIGN_LEVELS}`
       : `LV ${level}★`;
   uiStageLabel.textContent = isTrainingMode
-    ? `🎓 ${lvlTag} • LIVE PRACTICE`
+    ? `🎓 ${lvlTag} • PRACTICE`
     : spec.isBankStage
-      ? `${lvlTag} • BANK SHOT ▸`
+      ? `${lvlTag} • BANK SHOT ▾`
       : spec.isPinata
-        ? `${lvlTag} • PINATA BOSS ▸`
-        : `${lvlTag} • ${world.name.toUpperCase()} ▸`;
+        ? `${lvlTag} • PINATA BOSS ▾`
+        : `${lvlTag} • ${world.name.toUpperCase()} ▾`;
   uiShieldFill.style.width = `${pct}%`;
   uiShieldText.textContent = bossHp <= 0 ? 'SHATTERED!' : `BOSS ${pct}% (${orbs.length} ORBS)`;
   uiCoins.textContent = `${coins}`;
@@ -778,12 +791,13 @@ function setupBoardContraptions(c, outer) {
 
   warpPipes = [];
   if (spec.hasPipes) {
+    // Placed high in the upper-shoulder pocket so it NEVER blocks any firing path to Side Pong Bats!
     const pSide = level % 2 === 0 ? -1 : 1;
-    const inX = pSide < 0 ? 58 * S : W - 58 * S;
-    const inY = c.y + 134 * S;
-    const outDist = outer + 20 * S;
-    const outX = c.x + pSide * outDist * 0.72;
-    const outY = c.y - outDist * 0.72;
+    const inX = pSide < 0 ? 54 * S : W - 54 * S;
+    const inY = c.y - 72 * S;
+    const outDist = outer + 18 * S;
+    const outX = c.x - pSide * outDist * 0.56;
+    const outY = c.y - outDist * 0.86;
     const outAng = Math.atan2(c.y - outY, c.x - outX);
     warpPipes.push({
       side: pSide,
@@ -793,7 +807,7 @@ function setupBoardContraptions(c, outer) {
       outY,
       outAng,
       baseOutAng: outAng,
-      r: 17 * S,
+      r: 16.5 * S,
       pulse: 0,
       lockedTimer: 0
     });
@@ -801,19 +815,20 @@ function setupBoardContraptions(c, outer) {
 
   spirals = [];
   if (spec.hasSpirals) {
-    const spSide = spec.hasPipes ? (warpPipes[0].side * -1) : (level % 2 === 0 ? 1 : -1);
-    const inX = spSide < 0 ? 58 * S : W - 58 * S;
-    const inY = c.y + 122 * S;
-    const outDist = outer + 22 * S;
-    const outX = c.x - spSide * outDist * 0.76;
-    const outY = c.y - outDist * 0.66;
+    // Also positioned high in the upper-shoulder pocket completely clear of Pong Bat lanes!
+    const spSide = spec.hasPipes ? warpPipes[0].side * -1 : level % 2 === 0 ? 1 : -1;
+    const inX = spSide < 0 ? 54 * S : W - 54 * S;
+    const inY = c.y - 72 * S;
+    const outDist = outer + 20 * S;
+    const outX = c.x - spSide * outDist * 0.62;
+    const outY = c.y - outDist * 0.82;
     spirals.push({
       side: spSide,
       inX,
       inY,
       outX,
       outY,
-      r: 18 * S,
+      r: 17.5 * S,
       spin: 0,
       pulse: 0
     });
@@ -1008,9 +1023,9 @@ function initLevel(lvl) {
       spawnPopup(W / 2, c.y + 115 * S, '🥄 TIMED SCOOP! CATCH & DROP ON TOP!', '#fde047', true);
     } else if (level === 3) {
       spawnPopup(W / 2, c.y + 115 * S, '🏓 PONG BATS! WATCH FOR 🎯 TARGET LOCK!', '#85f2ff', true);
-    } else if (level === 4) {
-      spawnPopup(W / 2, c.y + 115 * S, '🎺 WARP PIPE! SHOOT IN TO POP OUT TOP!', '#6ee7b7', true);
     } else if (level === 5) {
+      spawnPopup(W / 2, c.y + 115 * S, '🎺 WARP PIPE! SHOOT IN TO POP OUT TOP!', '#6ee7b7', true);
+    } else if (level === 8) {
       spawnPopup(W / 2, c.y + 115 * S, '🌀 SPIRAL VORTEX! WARP & FLIP GUARDS!', '#f0abfc', true);
     }
   }
@@ -1200,10 +1215,12 @@ function loseHeart(reasonText) {
     setTimeout(() => {
       btnContinueMoves.classList.add('is-hidden');
       winStars.textContent = '💔 💔 💔';
-      winHeading.textContent = `LEVEL ${level} FAILED`;
+      winHeading.textContent = isTrainingMode
+        ? `TRAINING STEP ${trainingPhase + 1} FAILED`
+        : `LEVEL ${level} FAILED`;
       winSub.textContent = reasonText;
-      winScoreVal.textContent = score.toLocaleString();
-      btnNextLevel.textContent = 'RETRY LEVEL ↻';
+      winScoreVal.textContent = isTrainingMode ? 'PRACTICE' : score.toLocaleString();
+      btnNextLevel.textContent = isTrainingMode ? 'RETRY TRAINING ↻' : 'RETRY LEVEL ↻';
       winModal.classList.remove('is-hidden');
     }, 650);
   }
@@ -1214,15 +1231,21 @@ function showOutOfMovesModal() {
   lost = true;
   sfx.playLifeLost();
 
-  const cost = coins >= 50 ? 50 : 0;
-  btnContinueMoves.textContent = cost > 0 ? '+5 MOVES (50 🪙)' : '🎁 FREE +3 MOVES!';
+  if (isTrainingMode) {
+    btnContinueMoves.textContent = '🎁 FREE +5 PRACTICE MOVES!';
+  } else {
+    const cost = coins >= 50 ? 50 : 0;
+    btnContinueMoves.textContent = cost > 0 ? '+5 MOVES (50 🪙)' : '🎁 FREE +3 MOVES!';
+  }
   btnContinueMoves.classList.remove('is-hidden');
 
   winStars.textContent = '⏳ 0 MOVES';
-  winHeading.textContent = 'OUT OF MOVES!';
+  winHeading.textContent = isTrainingMode
+    ? `TRAINING STEP ${trainingPhase + 1}: 0 MOVES`
+    : 'OUT OF MOVES!';
   winSub.textContent = `So close! Boss is down to ${getShieldPct()}%!`;
-  winScoreVal.textContent = score.toLocaleString();
-  btnNextLevel.textContent = 'RETRY LEVEL ↻';
+  winScoreVal.textContent = isTrainingMode ? 'PRACTICE' : score.toLocaleString();
+  btnNextLevel.textContent = isTrainingMode ? 'RETRY TRAINING ↻' : 'RETRY LEVEL ↻';
   winModal.classList.remove('is-hidden');
 }
 
@@ -1408,7 +1431,7 @@ function checkWardHit(x, y, rad, dtOffset = 0, ignoreGuards = false) {
 
 function getPaddleYAt(p, timeSec) {
   const c = corePos();
-  return c.y + 38 * S + Math.sin(timeSec * p.spd + p.phase) * (104 * S);
+  return c.y + 48 * S + Math.sin(timeSec * p.spd + p.phase) * (82 * S);
 }
 
 function getPaddleHeight(p) {
@@ -1944,7 +1967,7 @@ canvas.addEventListener('pointerdown', (e) => {
     cancelPulledShot(true);
     return;
   }
-  if (menuOpen || tutorialModalOpen || won || lost || shot || moves <= 0) return;
+  if (menuOpen || tutorialModalOpen || levelSelectOpen || won || lost || shot || moves <= 0) return;
   const p = ptFromEvent(e);
   const s = slingPos();
   const cz = cancelZonePos();
@@ -2150,9 +2173,11 @@ function syncTutorialSlide(idx) {
 function openMainMenu() {
   menuOpen = true;
   tutorialModalOpen = false;
+  levelSelectOpen = false;
   dragging = false;
   if (demoPlayer) demoPlayer.stop();
   tutorialModal?.classList.add('is-hidden');
+  levelSelectModal?.classList.add('is-hidden');
   mainMenu?.classList.remove('is-hidden');
   syncHud();
 }
@@ -2162,9 +2187,11 @@ function closeMainMenuAndPlay() {
   sfx.playSwap();
   menuOpen = false;
   tutorialModalOpen = false;
+  levelSelectOpen = false;
   if (demoPlayer) demoPlayer.stop();
   mainMenu?.classList.add('is-hidden');
   tutorialModal?.classList.add('is-hidden');
+  levelSelectModal?.classList.add('is-hidden');
   if (isTrainingMode) {
     initLevel(savedCampaignLevel);
   } else {
@@ -2173,12 +2200,77 @@ function closeMainMenuAndPlay() {
   }
 }
 
+function openLevelSelect() {
+  sfx.unlock();
+  sfx.playSwap();
+  levelSelectOpen = true;
+  tutorialModalOpen = false;
+  dragging = false;
+  demoPlayer?.stop();
+  mainMenu?.classList.add('is-hidden');
+  tutorialModal?.classList.add('is-hidden');
+  levelSelectModal?.classList.remove('is-hidden');
+
+  const maxUnlocked = Math.max(highestLevel, level, 1);
+  const totalShown = Math.max(TOTAL_CAMPAIGN_LEVELS, maxUnlocked + 5);
+  if (lvlUnlockedPill) {
+    lvlUnlockedPill.textContent = `UNLOCKED: LV 1 – ${maxUnlocked}`;
+  }
+  if (btnJumpLatest) {
+    btnJumpLatest.textContent = `⚡ PLAY LATEST LEVEL (LV ${maxUnlocked}) ▸`;
+    btnJumpLatest.classList.toggle('is-hidden', maxUnlocked <= 1);
+  }
+
+  if (levelGrid) {
+    levelGrid.innerHTML = '';
+    const activeLvl = isTrainingMode ? savedCampaignLevel : level;
+    let scrollTargetEl = null;
+
+    for (let lv = 1; lv <= totalShown; lv++) {
+      const unlocked = lv <= maxUnlocked;
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      const isCur = !isTrainingMode && lv === activeLvl;
+      const isHigh = lv === maxUnlocked;
+      tile.className = `lvl-tile${isCur ? ' is-current' : ''}${isHigh ? ' is-highest' : ''}${!unlocked ? ' is-locked' : ''}`;
+
+      const wName = WORLDS[Math.floor((lv - 1) / 2) % WORLDS.length].name.split(' ')[0];
+      tile.innerHTML = unlocked
+        ? `<span>${isHigh ? `${lv}★` : lv}</span><small>${isCur ? 'NOW' : wName}</small>`
+        : `<span>🔒</span><small>LV ${lv}</small>`;
+
+      if (unlocked) {
+        tile.addEventListener('click', () => {
+          sfx.unlock();
+          sfx.playBooster();
+          levelSelectOpen = false;
+          menuOpen = false;
+          levelSelectModal?.classList.add('is-hidden');
+          mainMenu?.classList.add('is-hidden');
+          manualTuneOverride = false;
+          initLevel(lv);
+        });
+      }
+      if (lv === activeLvl) scrollTargetEl = tile;
+      levelGrid.appendChild(tile);
+    }
+
+    if (scrollTargetEl) {
+      requestAnimationFrame(() => {
+        scrollTargetEl.scrollIntoView({ block: 'center' });
+      });
+    }
+  }
+}
+
 function openTutorialDemos(startIdx = 0) {
   sfx.unlock();
   sfx.playSwap();
   tutorialModalOpen = true;
+  levelSelectOpen = false;
   dragging = false;
   mainMenu?.classList.add('is-hidden');
+  levelSelectModal?.classList.add('is-hidden');
   tutorialModal?.classList.remove('is-hidden');
   syncTutorialSlide(startIdx);
   demoPlayer?.start();
@@ -2191,6 +2283,32 @@ btnMenu?.addEventListener('click', () => {
 });
 
 btnMenuPlay?.addEventListener('click', closeMainMenuAndPlay);
+
+btnMenuLevels?.addEventListener('click', openLevelSelect);
+
+btnStageSelect?.addEventListener('click', openLevelSelect);
+
+btnLvlClose?.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playSwap();
+  levelSelectOpen = false;
+  levelSelectModal?.classList.add('is-hidden');
+  if (menuOpen) {
+    mainMenu?.classList.remove('is-hidden');
+  }
+});
+
+btnJumpLatest?.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playBooster();
+  const maxUnlocked = Math.max(highestLevel, level, 1);
+  levelSelectOpen = false;
+  menuOpen = false;
+  levelSelectModal?.classList.add('is-hidden');
+  mainMenu?.classList.add('is-hidden');
+  manualTuneOverride = false;
+  initLevel(maxUnlocked);
+});
 
 btnMenuTutorial?.addEventListener('click', () => openTutorialDemos(0));
 
@@ -2247,9 +2365,28 @@ btnExitTutorial?.addEventListener('click', () => {
   initLevel(savedCampaignLevel);
 });
 
+btnStagePrev?.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playSwap();
+  if (isTrainingMode) {
+    initTrainingStage((trainingPhase + 2) % 3);
+    return;
+  }
+  if (level > 1) {
+    manualTuneOverride = false;
+    initLevel(level - 1);
+  } else {
+    spawnPopup(W / 2, corePos().y - 34, 'Already at Level 1!', '#bae6fd');
+  }
+});
+
 btnStageCycle.addEventListener('click', () => {
   sfx.unlock();
   sfx.playSwap();
+  if (isTrainingMode) {
+    initTrainingStage((trainingPhase + 1) % 3);
+    return;
+  }
   manualTuneOverride = false;
   initLevel(level + 1);
 });
@@ -2445,7 +2582,10 @@ btnSwap.addEventListener('click', swapColors);
 
 btnContinueMoves.addEventListener('click', () => {
   sfx.unlock();
-  if (coins >= 50) {
+  if (isTrainingMode) {
+    moves += 5;
+    spawnPopup(W / 2, corePos().y + 64, '🎓 +5 FREE PRACTICE MOVES!', '#6ee7b7', true);
+  } else if (coins >= 50) {
     coins -= 50;
     moves += 5;
     spawnPopup(W / 2, corePos().y + 64, '⏳ +5 EXTRA MOVES!', '#ffe066', true);
@@ -2673,8 +2813,8 @@ function drawLinkedContraptions(c, now, lockedPaddle = null, activePipe = null, 
   // 2. Warp Pipes (Intake IN -> Curved Conduit -> Exit Spout OUT behind guards!)
   warpPipes.forEach((pipe) => {
     const isHighlighted = activePipe === pipe || pipe.pulse > 0 || pipe.lockedTimer > 0;
-    const ctrlX = pipe.side < 0 ? 18 * S : W - 18 * S;
-    const ctrlY = c.y - 10 * S;
+    const ctrlX = c.x;
+    const ctrlY = c.y - 135 * S;
 
     ctx.save();
     // Curved Pipe Conduit
@@ -3398,6 +3538,7 @@ function frame(now) {
     if (
       !menuOpen &&
       !tutorialModalOpen &&
+      !levelSelectOpen &&
       spec.autoDropSec > 0 &&
       hasFiredThisStage &&
       !won &&
@@ -3491,8 +3632,8 @@ function frame(now) {
         const pw = shot.inPipe;
         pw.t += dt;
         const u = Math.min(1, pw.t / pw.dur);
-        const ctrlX = pw.pipe.side < 0 ? 18 * S : W - 18 * S;
-        const ctrlY = c.y - 10 * S;
+        const ctrlX = c.x;
+        const ctrlY = c.y - 135 * S;
         shot.x = (1 - u) * (1 - u) * pw.pipe.inX + 2 * (1 - u) * u * ctrlX + u * u * pw.pipe.outX;
         shot.y = (1 - u) * (1 - u) * pw.pipe.inY + 2 * (1 - u) * u * ctrlY + u * u * pw.pipe.outY;
         shot.trail.push({ x: shot.x, y: shot.y });
@@ -4000,7 +4141,7 @@ function frame(now) {
 
   let aimAngle = 0;
   let aimPreview = null;
-  if (dragging && !aimCancelled && !shot && !won && !lost && !menuOpen && !tutorialModalOpen) {
+  if (dragging && !aimCancelled && !shot && !won && !lost && !menuOpen && !tutorialModalOpen && !levelSelectOpen) {
     aimAngle = Math.atan2(aimVel.x, -aimVel.y) * 0.58;
     aimPreview = computeAimPreview(c, s, cR, oR, GM, launcher, elapsed);
   }

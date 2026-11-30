@@ -40,15 +40,23 @@
           <span class="moves-caption">MOVES</span>
         </div>
 
-        <button id="btn-stage-cycle" class="stage-banner" type="button" title="Tap to preview next Level">
+        <div class="stage-banner">
           <div class="stage-title-row">
-            <span id="ui-stage-label">LV 1 • SKY CITADEL ▸</span>
+            <button id="btn-stage-prev" class="stage-step-btn" type="button" aria-label="Previous Level" title="Previous Level">
+              ◂
+            </button>
+            <button id="btn-stage-select" class="stage-label-btn" type="button" title="Tap to choose any Level">
+              <span id="ui-stage-label">LV 1 • SKY CITADEL ▾</span>
+            </button>
+            <button id="btn-stage-cycle" class="stage-step-btn" type="button" aria-label="Next Level" title="Next Level">
+              ▸
+            </button>
           </div>
           <div class="shield-track">
             <div id="ui-shield-fill" class="shield-fill" style="width: 100%"></div>
             <span id="ui-shield-text" class="shield-text">BOSS 100%</span>
           </div>
-        </button>
+        </div>
 
         <div class="top-right-cluster">
           <div class="coin-pill">
@@ -170,6 +178,9 @@
 
           <div class="modal-btn-stack">
             <button id="btn-menu-play" class="big-play-btn" type="button">PLAY LEVEL 1 ▸</button>
+            <button id="btn-menu-levels" class="blue-action-btn" type="button">
+              🗺️ SELECT LEVEL
+            </button>
             <button id="btn-menu-tutorial" class="gold-continue-btn" type="button">
               🎓 TUTORIAL &amp; LIVE DEMOS
             </button>
@@ -177,6 +188,21 @@
               🕹️ HANDS-ON TRAINING STAGE
             </button>
           </div>
+        </div>
+      </div>
+
+      <!-- Level Select Modal (Replay Any Earlier Level Anytime!) -->
+      <div id="level-select-modal" class="menu-overlay is-hidden" role="dialog" aria-labelledby="lvl-select-title">
+        <div class="tutorial-card level-select-card">
+          <div class="tut-header">
+            <span class="tut-step-pill" id="lvl-unlocked-pill">UNLOCKED: LV 1</span>
+            <button id="btn-lvl-close" class="tut-close-btn" type="button" aria-label="Close Level Select">✕</button>
+          </div>
+          <h2 id="lvl-select-title" class="tut-heading">CHOOSE A LEVEL</h2>
+          <button id="btn-jump-latest" class="gold-continue-btn is-compact jump-latest-btn" type="button">
+            ⚡ JUMP TO LATEST (LV 1)
+          </button>
+          <div id="level-grid" class="level-grid"></div>
         </div>
       </div>
 
