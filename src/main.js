@@ -2,6 +2,7 @@ import './style.css';
 import { ThreeTouchLayer } from './engine/threeTouchLayer.js';
 import { sfx } from './audio/synth.js';
 import { RetentionNotifier } from './services/notifications.js';
+import { TUTORIAL_SLIDES, TutorialDemoPlayer } from './tutorialDemos.js';
 
 // --- DOM Elements ---
 const shell = document.getElementById('game-shell');
@@ -22,6 +23,7 @@ const uiStreak = document.getElementById('ui-streak');
 const uiDropTimer = document.getElementById('ui-drop-timer');
 
 const btnStageCycle = document.getElementById('btn-stage-cycle');
+const btnMenu = document.getElementById('btn-menu');
 const btnNotify = document.getElementById('btn-notify');
 const uiNotifyDot = document.getElementById('ui-notify-dot');
 const btnAudio = document.getElementById('btn-audio');
@@ -42,6 +44,27 @@ const btnSwap = document.getElementById('btn-swap');
 const badgeSlow = document.getElementById('badge-slow');
 const badgePhase = document.getElementById('badge-phase');
 const badgeWild = document.getElementById('badge-wild');
+const badgeSwap = document.getElementById('badge-swap');
+
+const objectiveBanner = document.getElementById('objective-banner');
+const objectiveText = document.getElementById('objective-text');
+const btnExitTutorial = document.getElementById('btn-exit-tutorial');
+
+const mainMenu = document.getElementById('main-menu');
+const btnMenuPlay = document.getElementById('btn-menu-play');
+const btnMenuTutorial = document.getElementById('btn-menu-tutorial');
+const btnMenuPractice = document.getElementById('btn-menu-practice');
+
+const tutorialModal = document.getElementById('tutorial-modal');
+const tutStepPill = document.getElementById('tut-step-pill');
+const tutTitle = document.getElementById('tut-title');
+const tutDemoCanvas = document.getElementById('tutorial-demo-canvas');
+const tutDesc = document.getElementById('tut-desc');
+const tutDots = document.getElementById('tut-dots');
+const btnTutClose = document.getElementById('btn-tut-close');
+const btnTutPrev = document.getElementById('btn-tut-prev');
+const btnTutNext = document.getElementById('btn-tut-next');
+const btnTutTry = document.getElementById('btn-tut-try');
 
 const winModal = document.getElementById('win-modal');
 const winStars = document.getElementById('win-stars');
@@ -233,20 +256,39 @@ let shotScoredMatch = false;
 let shotHitCoreDirect = false;
 let lastShotWasBanked = false;
 
+const MAX_SWAPS_PER_STAGE = 3;
+let swapsLeft = MAX_SWAPS_PER_STAGE;
+let menuOpen = true;
+let tutorialModalOpen = false;
+let isTrainingMode = false;
+let trainingPhase = 0;
+let savedCampaignLevel = level;
+
 let orbs = [];
 let fallingOrbs = [];
 let wards = [];
 let paddles = [];
 let floatDeflectors = [];
+let warpPipes = [];
+let spirals = [];
+let linkPulses = [];
+let shieldOpenTimer = 0;
+let guardStunTimer = 0;
+let scoopMagnetTimer = 0;
+let paddleSuperTimer = 0;
+let guardReverseSign = 1;
 let lightningArcs = [];
 let shot = null;
 
 let curCol = 0;
 let nxtCol = 1;
 let dragging = false;
+let aimCancelled = false;
+let dragMovedEnough = false;
 let aimVel = { x: 0, y: 0 };
 let combo = 0;
 let resolveT = 0;
+let playerMatchWindow = 0;
 let won = false;
 let lost = false;
 let winTimer = 0;
@@ -383,15 +425,18 @@ function getOutermostOrbEdge() {
 const TOTAL_CAMPAIGN_LEVELS = 100;
 
 function buildLevelSpec(lvl) {
-  // Rotate across all 10 Mythic Worlds every 2 stages (Olympus -> Fresco -> Atlantis -> Coral -> Nebula -> Starforge -> Hades -> Dragon -> Sky -> Sakura!)
+  // Rotate across all 10 Mythic Worlds every 2 stages
   const wIdx = Math.floor((lvl - 1) / 2) % WORLDS.length;
-  const cycle = (lvl - 1) % 5; // 0:Flow, 1:Flow+, 2:Skill, 3:HardSpike, 4:PinataBoss
+  const cycle = (lvl - 1) % 5; // 0:Flow, 1:Flow+, 2:Skill, 3:HardSpike/Bank, 4:PinataBoss
 
   const isPinata = cycle === 4 && lvl >= 5;
-  // Friendly Pong Bats debut on Lv 7; Bank-Shot Iron Shield puzzles start at Lv 9 (every x4/x9 spike stage!)
   const isBankStage = lvl >= 9 && cycle === 3;
-  const hasPaddles = isBankStage || lvl === 7 || (lvl >= 11 && cycle >= 2);
-  const hasFloatPegs = lvl >= 16 && cycle === 2;
+
+  // Linked Contraptions debut smoothly across Lv 2-5, then synergize across Lv 6-100!
+  const hasPaddles = lvl === 3 || isBankStage || (lvl >= 6 && (cycle === 1 || cycle === 3));
+  const hasPipes = lvl === 4 || (lvl >= 7 && (cycle === 1 || cycle === 3 || cycle === 4));
+  const hasSpirals = lvl === 5 || (lvl >= 8 && (cycle === 2 || cycle === 4));
+  const hasFloatPegs = lvl === 4 || (lvl >= 6 && (cycle === 0 || cycle === 2));
 
   // Colors: 3 colors on Lv 1-2 for instant readability, 4 colors Lv 3-11, 5 colors Lv 12+
   const colorCount = lvl <= 2 ? 3 : lvl < 12 ? 4 : 5;
@@ -404,74 +449,60 @@ function buildLevelSpec(lvl) {
       : lvl === 2
         ? 15
         : lvl === 3
-          ? 18
+          ? 17
           : Math.min(42, Math.round(17 + lvl * 0.85 + (cycle === 3 ? 3 : 0)));
 
-  // Generous moves early (18-20), tightening gradually to 13-15 in late campaign
   const maxMoves = isPinata ? 18 : lvl <= 4 ? 18 : Math.max(13, 18 - Math.floor(lvl / 18));
 
-  // Smooth Boss HP curve: ~2-3 matches/crits on Lv 1-2, scaling steadily across 100 levels
   let bossMaxHp;
   if (lvl === 1) bossMaxHp = 48;
   else if (lvl === 2) bossMaxHp = 68;
-  else if (lvl === 3) bossMaxHp = 86;
+  else if (lvl === 3) bossMaxHp = 84;
   else if (lvl <= 10) bossMaxHp = 80 + lvl * 11;
   else bossMaxHp = Math.round(165 + (lvl - 10) * 6.5 + (cycle === 3 ? 25 : 0));
 
-  // Orbiting settled cluster starts gently at Level 8+
   const clusterSpin =
     lvl >= 8 && (cycle === 2 || lvl >= 18)
       ? (lvl % 2 === 0 ? -1 : 1) * Math.min(0.52, 0.16 + (lvl - 8) * 0.008)
       : 0;
 
-  // Sky-Drops: disabled Lv 1-3, turn-based Lv 4-8, PLUS accelerating real-time meteor waves from Lv 9+!
-  const dropEvery = lvl <= 3 ? 0 : lvl <= 7 ? 4 : lvl <= 14 ? 3 : 2;
+  const dropEvery = lvl <= 4 ? 0 : lvl <= 8 ? 4 : lvl <= 14 ? 3 : 2;
   const dropCount = lvl < 9 ? 1 : lvl < 24 ? 2 : 3;
-  const autoDropSec = lvl < 9 ? 0 : Math.max(3.2, 10.8 - (lvl - 9) * 0.22);
+  const autoDropSec = lvl < 10 ? 0 : Math.max(3.4, 11.2 - (lvl - 10) * 0.22);
   const dropSpeedMul = 1 + Math.min(1.25, lvl * 0.024);
 
-  // Guard Arms: faster speed + evolving mechanical shapes (Arc -> V-Wing Chevron -> Catcher Scoop -> Sawtooth!)
-  const baseSpd = Math.min(2.15, 0.72 + lvl * 0.025);
+  const baseSpd = Math.min(2.05, 0.72 + lvl * 0.024);
   const wardDefs = [];
 
-  if (lvl <= 2) {
-    wardDefs.push({ ringIdx: 0, shape: 'arc', arc: lvl === 1 ? 0.35 : 0.4, spd: baseSpd, a: 1.4, iron: false });
+  if (lvl === 1) {
+    wardDefs.push({ ringIdx: 0, shape: 'arc', arc: 0.34, spd: baseSpd, a: 1.4, iron: false });
+  } else if (lvl === 2) {
+    // Lv 2: Catcher Scoop Debut! Catch & drop onto the top of the round!
+    wardDefs.push({ ringIdx: 0, shape: 'scoop', arc: 0.44, spd: -0.92, a: 1.15, iron: false });
+  } else if (lvl === 3) {
+    // Lv 3: Linked Pong Bats + Bottom Guard Arc (hitting Bat retracts/stuns Guard!)
+    wardDefs.push({ ringIdx: 0, shape: 'arc', arc: 0.44, spd: baseSpd * 0.85, a: Math.PI * 0.5, iron: false });
   } else if (lvl <= 5) {
     wardDefs.push({ ringIdx: 0, shape: 'arc', arc: 0.38, spd: baseSpd, a: 0.9, iron: false });
-    wardDefs.push({ ringIdx: 0, shape: 'arc', arc: 0.36, spd: baseSpd, a: 4.04, iron: false });
-  } else if (lvl <= 7) {
-    // Lv 6-7: V-Wing Chevron Deflector Debut! Banks balls diagonally sideways around the orbit!
+    wardDefs.push({ ringIdx: 0, shape: 'scoop', arc: 0.42, spd: -baseSpd * 0.95, a: 3.9, iron: false });
+  } else if (lvl <= 8) {
     wardDefs.push({ ringIdx: 0, shape: 'chevron', arc: 0.4, spd: baseSpd, a: 0.8, iron: false });
-    wardDefs.push({ ringIdx: 0, shape: 'arc', arc: 0.36, spd: baseSpd, a: 3.94, iron: false });
-  } else if (lvl === 8) {
-    // Lv 8: Spinning Catcher Scoop Debut! Catches balls & tips them onto the back of the Boss!
-    wardDefs.push({ ringIdx: 0, shape: 'scoop', arc: 0.42, spd: baseSpd * 1.05, a: 1.2, iron: false });
-    wardDefs.push({ ringIdx: 0, shape: 'scoop', arc: 0.42, spd: baseSpd * 1.05, a: 4.34, iron: false });
+    wardDefs.push({ ringIdx: 0, shape: 'scoop', arc: 0.42, spd: -baseSpd, a: 3.94, iron: false });
   } else if (isBankStage) {
-    // Bottom Iron Shield + Outer Spinning Catcher Scoop on Lv 14+ so you can either Pong-Bank OR Scoop-Tip!
-    const ironArc = Math.min(0.64, 0.48 + (lvl - 9) * 0.004);
+    const ironArc = Math.min(0.62, 0.46 + (lvl - 9) * 0.004);
     wardDefs.push({ ringIdx: 0, shape: 'arc', arc: ironArc, spd: 0, a: Math.PI * 0.5, iron: true });
-    if (lvl >= 14) {
-      wardDefs.push({ ringIdx: 1, shape: 'scoop', arc: 0.4, spd: -baseSpd * 0.92, a: Math.PI * 1.5, iron: false });
-    }
+    wardDefs.push({ ringIdx: 1, shape: 'scoop', arc: 0.42, spd: -baseSpd * 0.92, a: 1.1, iron: false });
   } else if (lvl < 14) {
-    const sA = cycle === 2 ? 'scoop' : 'chevron';
-    const sB = cycle === 0 || cycle === 4 ? 'scoop' : 'arc';
-    wardDefs.push({ ringIdx: 0, shape: sA, arc: 0.4, spd: baseSpd, a: 0.5, iron: false });
-    wardDefs.push({ ringIdx: 0, shape: sB, arc: 0.4, spd: baseSpd, a: 2.6, iron: false });
-    if (cycle >= 2) {
-      wardDefs.push({ ringIdx: 0, shape: 'chevron', arc: 0.35, spd: baseSpd, a: 4.7, iron: false });
-    }
+    const sA = cycle === 2 ? 'chevron' : 'scoop';
+    const sB = cycle === 0 || cycle === 4 ? 'arc' : 'chevron';
+    wardDefs.push({ ringIdx: 0, shape: sA, arc: 0.4, spd: -baseSpd, a: 0.8, iron: false });
+    wardDefs.push({ ringIdx: 0, shape: sB, arc: 0.38, spd: baseSpd, a: 3.6, iron: false });
   } else {
-    // Lv 14+: High-Speed Multi-Ring Mix of Catcher Scoops, Sawtooth Pinball Bumpers & V-Wings!
     const innerShapeA = cycle % 2 === 0 ? 'sawtooth' : 'chevron';
-    const innerShapeB = cycle === 2 ? 'scoop' : 'arc';
-    wardDefs.push({ ringIdx: 0, shape: innerShapeA, arc: 0.42, spd: baseSpd, a: 0.8, iron: false });
-    wardDefs.push({ ringIdx: 0, shape: innerShapeB, arc: 0.4, spd: baseSpd, a: 3.94, iron: false });
-    wardDefs.push({ ringIdx: 1, shape: 'scoop', arc: 0.4, spd: -baseSpd * 0.94, a: 2.1, iron: false });
-    if (lvl >= 24 && cycle >= 2) {
-      wardDefs.push({ ringIdx: 1, shape: 'sawtooth', arc: 0.36, spd: -baseSpd * 0.94, a: 5.24, iron: false });
-    }
+    const innerShapeB = cycle === 2 ? 'arc' : 'chevron';
+    wardDefs.push({ ringIdx: 0, shape: innerShapeA, arc: 0.4, spd: baseSpd, a: 0.8, iron: false });
+    wardDefs.push({ ringIdx: 0, shape: innerShapeB, arc: 0.38, spd: baseSpd, a: 3.94, iron: false });
+    wardDefs.push({ ringIdx: 1, shape: 'scoop', arc: 0.42, spd: -baseSpd * 0.94, a: 1.6, iron: false });
   }
 
   return {
@@ -486,6 +517,8 @@ function buildLevelSpec(lvl) {
     isBankStage,
     clusterSpin,
     hasPaddles,
+    hasPipes,
+    hasSpirals,
     hasFloatPegs,
     dropEvery,
     dropCount,
@@ -504,19 +537,68 @@ function getShieldPct() {
   return Math.max(0, Math.min(100, Math.round((bossHp / maxBossHp) * 100)));
 }
 
+function updateObjectiveBanner() {
+  if (!objectiveBanner || !objectiveText) return;
+  if (isTrainingMode) {
+    objectiveBanner.classList.remove('is-hidden');
+    btnExitTutorial.classList.remove('is-hidden');
+    if (trainingPhase === 0) {
+      objectiveText.textContent = '🎓 STEP 1/3: Match 3 orbs (use ⇄ Swap if needed) & hit the golden Boss Core!';
+    } else if (trainingPhase === 1) {
+      objectiveText.textContent = '🥄 STEP 2/3: Shoot into the glowing Scoop cup when open—it carries & drops on top!';
+    } else {
+      objectiveText.textContent = '🏓🎺 STEP 3/3: Aim at Pong Bats (watch 🎯 LOCK!), Warp Pipe, or Spiral to finish Boss!';
+    }
+    return;
+  }
+
+  btnExitTutorial.classList.add('is-hidden');
+  let tip = '';
+  if (level === 1) {
+    tip = '🎯 GOAL: Match 3+ orbs to carve a gap, then hit the golden 3D Boss Core!';
+  } else if (level === 2) {
+    tip = '🥄 CATCHER SCOOP: Shoot into the open cup—it catches & drops on top of the round!';
+  } else if (level === 3) {
+    tip = '🏓 PONG BATS: Aim at a moving bat—fire when 🎯 TARGET LOCK lights up!';
+  } else if (level === 4) {
+    tip = '🎺 WARP PIPE & ⚙️ SWITCH: Shoot into IN pipe to pop out behind guards!';
+  } else if (level === 5) {
+    tip = '🌀 SPIRAL VORTEX: Shoot into the swirl to slingshot out the twin exit & reverse guards!';
+  } else if (spec.isBankStage) {
+    tip = '🛡️ IRON SHIELD: Hit Linked Pong Bats (cracks shield!), Scoop, or Pipe to bypass!';
+  }
+
+  if (tip) {
+    objectiveText.textContent = tip;
+    objectiveBanner.classList.remove('is-hidden');
+  } else {
+    objectiveBanner.classList.add('is-hidden');
+  }
+}
+
 function syncHud() {
   uiMoves.textContent = `${moves}`;
   const world = WORLDS[worldIdx];
   const pct = getShieldPct();
-  const lvlTag = level <= TOTAL_CAMPAIGN_LEVELS ? `LV ${level}/${TOTAL_CAMPAIGN_LEVELS}` : `LV ${level}★`;
-  uiStageLabel.textContent = spec.isBankStage
-    ? `${lvlTag} • BANK SHOT ▸`
-    : spec.isPinata
-      ? `${lvlTag} • PINATA BOSS ▸`
-      : `${lvlTag} • ${world.name.toUpperCase()} ▸`;
+  const lvlTag = isTrainingMode
+    ? `TRAINING ${trainingPhase + 1}/3`
+    : level <= TOTAL_CAMPAIGN_LEVELS
+      ? `LV ${level}/${TOTAL_CAMPAIGN_LEVELS}`
+      : `LV ${level}★`;
+  uiStageLabel.textContent = isTrainingMode
+    ? `🎓 ${lvlTag} • LIVE PRACTICE`
+    : spec.isBankStage
+      ? `${lvlTag} • BANK SHOT ▸`
+      : spec.isPinata
+        ? `${lvlTag} • PINATA BOSS ▸`
+        : `${lvlTag} • ${world.name.toUpperCase()} ▸`;
   uiShieldFill.style.width = `${pct}%`;
   uiShieldText.textContent = bossHp <= 0 ? 'SHATTERED!' : `BOSS ${pct}% (${orbs.length} ORBS)`;
   uiCoins.textContent = `${coins}`;
+
+  if (btnMenuPlay) {
+    btnMenuPlay.textContent = `PLAY LEVEL ${isTrainingMode ? savedCampaignLevel : level} ▸`;
+  }
 
   const alertsActive = notifier.isGranted();
   btnNotify.classList.toggle('is-enabled', alertsActive);
@@ -543,10 +625,12 @@ function syncHud() {
   badgeSlow.textContent = `${boosters.slow}`;
   badgePhase.textContent = `${boosters.phase}`;
   badgeWild.textContent = `${boosters.wild}`;
+  if (badgeSwap) badgeSwap.textContent = `${swapsLeft}`;
 
   btnSlow.classList.toggle('is-armed', slowTimer > 0);
   btnPhase.classList.toggle('is-armed', phaseActive);
   btnWild.classList.toggle('is-armed', wildActive);
+  btnSwap.classList.toggle('is-depleted', swapsLeft <= 0);
 
   const l = getActiveLauncher();
   uiLauncherIcon.textContent = l.icon;
@@ -609,9 +693,131 @@ function pickSafeSeedColor(x, y, oR, colorCount, existingOrbs) {
   return Math.floor(Math.random() * colorCount);
 }
 
+/**
+ * Picks a disruptive, non-matching armor color for enemy Sky-Drop balls so they ALWAYS
+ * thicken/block the Boss shield ("adding to the problem") and NEVER auto-match or cause wins!
+ */
+function pickDisruptiveArmorColor(x, y, oR, colorCount, existingOrbs, ignoreOrb = null) {
+  const touchReach = oR * 2.55;
+  const nearReach = oR * 3.2;
+  const directCounts = new Array(colorCount).fill(0);
+  const chainRisk = new Array(colorCount).fill(0);
+
+  for (const other of existingOrbs) {
+    if (other === ignoreOrb || other.stone || other.jackpot || other.lightning || other.col < 0) continue;
+    const d = Math.hypot(other.x - x, other.y - y);
+    if (d <= nearReach) {
+      const c = other.col % colorCount;
+      if (d <= touchReach) directCounts[c]++;
+      chainRisk[c]++;
+      for (const third of existingOrbs) {
+        if (third === ignoreOrb || third === other || third.col !== other.col) continue;
+        if (Math.hypot(third.x - other.x, third.y - other.y) <= touchReach) {
+          chainRisk[c] += 3; // Strictly forbid completing any 3-match!
+        }
+      }
+    }
+  }
+
+  // Strongly prefer colors with ZERO touching neighbors so dropped balls block existing pairs!
+  const blockerColors = [];
+  const safeColors = [];
+  for (let c = 0; c < colorCount; c++) {
+    if (directCounts[c] === 0 && chainRisk[c] < 2) {
+      blockerColors.push(c);
+    }
+    if (chainRisk[c] < 2 && directCounts[c] < 2) {
+      safeColors.push(c);
+    }
+  }
+
+  if (blockerColors.length > 0) {
+    return blockerColors[Math.floor(Math.random() * blockerColors.length)];
+  }
+  if (safeColors.length > 0) {
+    return safeColors[Math.floor(Math.random() * safeColors.length)];
+  }
+  let bestCol = 0;
+  for (let c = 1; c < colorCount; c++) {
+    if (chainRisk[c] < chainRisk[bestCol]) bestCol = c;
+  }
+  return bestCol;
+}
+
+function setupBoardContraptions(c, outer) {
+  wards = spec.wardDefs.map((w) => ({
+    ...w,
+    curR: outer + (15 + w.ringIdx * 22) * S,
+    carryingShot: false,
+    tipAnim: 0
+  }));
+
+  paddles = [];
+  if (spec.hasPaddles) {
+    const padSpeed = Math.min(2.05, 1.35 + level * 0.04);
+    paddles.push(
+      { side: -1, x: 18 * S, y: c.y, w: 13 * S, h: 76 * S, baseH: 76 * S, phase: 0, spd: padSpeed },
+      { side: 1, x: W - 18 * S, y: c.y, w: 13 * S, h: 76 * S, baseH: 76 * S, phase: Math.PI, spd: padSpeed }
+    );
+  }
+
+  warpPipes = [];
+  if (spec.hasPipes) {
+    const pSide = level % 2 === 0 ? -1 : 1;
+    const inX = pSide < 0 ? 58 * S : W - 58 * S;
+    const inY = c.y + 134 * S;
+    const outDist = outer + 20 * S;
+    const outX = c.x + pSide * outDist * 0.72;
+    const outY = c.y - outDist * 0.72;
+    const outAng = Math.atan2(c.y - outY, c.x - outX);
+    warpPipes.push({
+      side: pSide,
+      inX,
+      inY,
+      outX,
+      outY,
+      outAng,
+      baseOutAng: outAng,
+      r: 17 * S,
+      pulse: 0,
+      lockedTimer: 0
+    });
+  }
+
+  spirals = [];
+  if (spec.hasSpirals) {
+    const spSide = spec.hasPipes ? (warpPipes[0].side * -1) : (level % 2 === 0 ? 1 : -1);
+    const inX = spSide < 0 ? 58 * S : W - 58 * S;
+    const inY = c.y + 122 * S;
+    const outDist = outer + 22 * S;
+    const outX = c.x - spSide * outDist * 0.76;
+    const outY = c.y - outDist * 0.66;
+    spirals.push({
+      side: spSide,
+      inX,
+      inY,
+      outX,
+      outY,
+      r: 18 * S,
+      spin: 0,
+      pulse: 0
+    });
+  }
+
+  floatDeflectors = [];
+  if (spec.hasFloatPegs) {
+    floatDeflectors.push(
+      { x: W * 0.31, baseX: W * 0.31, y: c.y + 166 * S, r: 15.5 * S, phase: 0, linkType: 'guard', hitAnim: 0 },
+      { x: W * 0.69, baseX: W * 0.69, y: c.y + 166 * S, r: 15.5 * S, phase: Math.PI, linkType: 'pipe_scoop', hitAnim: 0 }
+    );
+  }
+}
+
 function initLevel(lvl) {
+  isTrainingMode = false;
   const prevHighest = highestLevel;
   level = Math.max(1, lvl);
+  savedCampaignLevel = level;
   spec = buildLevelSpec(level);
   worldIdx = spec.wIdx;
 
@@ -625,7 +831,6 @@ function initLevel(lvl) {
   winModal.classList.add('is-hidden');
   btnContinueMoves.classList.add('is-hidden');
 
-  // Auto-unlock celebration when reaching Level 7 (Crossbow) or Level 14 (Frost Mortar)!
   if (prevHighest < 7 && highestLevel >= 7 && !unlockedLaunchers.includes('crossbow')) {
     unlockedLaunchers.push('crossbow');
     saveProgress(level);
@@ -641,10 +846,12 @@ function initLevel(lvl) {
   popups = [];
   fireworks = [];
   lightningArcs = [];
+  linkPulses = [];
   fallingOrbs = [];
   shake = 0;
   hitStop = 0;
   moves = spec.maxMoves;
+  swapsLeft = MAX_SWAPS_PER_STAGE;
   lives = 3;
   maxBossHp = spec.bossMaxHp;
   bossHp = maxBossHp;
@@ -652,8 +859,11 @@ function initLevel(lvl) {
   orbs = [];
   shot = null;
   dragging = false;
+  aimCancelled = false;
+  dragMovedEnough = false;
   combo = 0;
   resolveT = 0;
+  playerMatchWindow = 0;
   won = false;
   lost = false;
   winTimer = 0;
@@ -666,6 +876,11 @@ function initLevel(lvl) {
   zeroMovesTimer = 0;
   autoDropTimer = spec.autoDropSec;
   slowTimer = 0;
+  shieldOpenTimer = 0;
+  guardStunTimer = 0;
+  scoopMagnetTimer = 0;
+  paddleSuperTimer = 0;
+  guardReverseSign = 1;
   phaseActive = false;
   wildActive = false;
 
@@ -762,40 +977,161 @@ function initLevel(lvl) {
   }
 
   const outer = getOutermostOrbEdge();
-  wards = spec.wardDefs.map((w) => ({
-    ...w,
-    curR: outer + (15 + w.ringIdx * 22) * S
-  }));
-
-  paddles = [];
-  if (spec.hasPaddles) {
-    const padSpeed = Math.min(2.2, 1.45 + level * 0.05);
-    paddles.push(
-      { side: -1, x: 18 * S, y: c.y, w: 13 * S, h: 74 * S, phase: 0, spd: padSpeed },
-      { side: 1, x: W - 18 * S, y: c.y, w: 13 * S, h: 74 * S, phase: Math.PI, spd: padSpeed }
-    );
-  }
-
-  floatDeflectors = [];
-  if (spec.hasFloatPegs) {
-    floatDeflectors.push(
-      { x: W * 0.27, baseX: W * 0.27, y: H * 0.61, r: 16 * S, phase: 0 },
-      { x: W * 0.73, baseX: W * 0.73, y: H * 0.61, r: 16 * S, phase: Math.PI }
-    );
-  }
+  setupBoardContraptions(c, outer);
 
   pickSmartColors(true);
+  updateObjectiveBanner();
   syncHud();
 
-  if (spec.isBankStage) {
-    spawnPopup(W / 2, c.y + 120 * S, '🛡️ IRON SHIELD! BANK OFF SIDE PADDLES!', '#ffe066', true);
-  } else if (level === 1) {
-    spawnPopup(W / 2, c.y + 120 * S, '🎯 CARVE A GAP & SHOOT THE 3D BOSS CORE!', '#85f2ff', true);
-  } else if (level === 6) {
-    spawnPopup(W / 2, c.y + 120 * S, '⚡ V-WING GUARDS! BANK SHOTS SIDEWAYS!', '#9be8ff', true);
-  } else if (level === 8) {
-    spawnPopup(W / 2, c.y + 120 * S, '🥄 CATCHER SCOOPS! SHOOT IN TO RIDE & TIP!', '#ffe066', true);
+  if (!menuOpen) {
+    if (spec.isBankStage) {
+      spawnPopup(W / 2, c.y + 115 * S, '🛡️ IRON SHIELD! HIT PONG BATS OR SCOOP!', '#ffe066', true);
+    } else if (level === 1) {
+      spawnPopup(W / 2, c.y + 115 * S, '🎯 MATCH 3 ORBS & HIT THE 3D BOSS CORE!', '#85f2ff', true);
+    } else if (level === 2) {
+      spawnPopup(W / 2, c.y + 115 * S, '🥄 TIMED SCOOP! CATCH & DROP ON TOP!', '#fde047', true);
+    } else if (level === 3) {
+      spawnPopup(W / 2, c.y + 115 * S, '🏓 PONG BATS! WATCH FOR 🎯 TARGET LOCK!', '#85f2ff', true);
+    } else if (level === 4) {
+      spawnPopup(W / 2, c.y + 115 * S, '🎺 WARP PIPE! SHOOT IN TO POP OUT TOP!', '#6ee7b7', true);
+    } else if (level === 5) {
+      spawnPopup(W / 2, c.y + 115 * S, '🌀 SPIRAL VORTEX! WARP & FLIP GUARDS!', '#f0abfc', true);
+    }
   }
+}
+
+/**
+ * Interactive 3-Step Hands-On Training Playground (accessible from Main Menu & Tutorial Demos!)
+ * Lets players physically try Core Matching/Swaps, Scoop Catch-and-Top-Drop, and Linked Bats/Pipes/Spirals!
+ */
+function initTrainingStage(phase = 0) {
+  if (!isTrainingMode) {
+    savedCampaignLevel = level;
+  }
+  isTrainingMode = true;
+  trainingPhase = Math.max(0, Math.min(2, phase));
+  worldIdx = 0;
+  bgLayer.style.backgroundImage = `url('${WORLDS[0].bg}')`;
+  threeLayer.setWorld(0);
+  winModal.classList.add('is-hidden');
+  btnContinueMoves.classList.add('is-hidden');
+
+  particles = [];
+  rings = [];
+  popups = [];
+  fireworks = [];
+  lightningArcs = [];
+  linkPulses = [];
+  fallingOrbs = [];
+  shake = 0;
+  hitStop = 0;
+  moves = 25;
+  swapsLeft = MAX_SWAPS_PER_STAGE;
+  lives = 3;
+  maxBossHp = trainingPhase === 0 ? 42 : trainingPhase === 1 ? 52 : 65;
+  bossHp = maxBossHp;
+  streak = 0;
+  orbs = [];
+  shot = null;
+  dragging = false;
+  aimCancelled = false;
+  dragMovedEnough = false;
+  combo = 0;
+  resolveT = 0;
+  playerMatchWindow = 0;
+  won = false;
+  lost = false;
+  shotsUntilDrop = 0;
+  overloadTimer = 0;
+  hasFiredThisStage = false;
+  turnPendingEnd = false;
+  turnSettleTimer = 0;
+  slideCheckTimer = 0;
+  zeroMovesTimer = 0;
+  autoDropTimer = 0;
+  slowTimer = 0;
+  shieldOpenTimer = 0;
+  guardStunTimer = 0;
+  scoopMagnetTimer = 0;
+  paddleSuperTimer = 0;
+  guardReverseSign = 1;
+  phaseActive = false;
+  wildActive = false;
+
+  spec = {
+    lvl: 1,
+    wIdx: 0,
+    colorCount: 3,
+    layers: 1,
+    orbCount: 9,
+    maxMoves: 25,
+    bossMaxHp: maxBossHp,
+    isPinata: false,
+    isBankStage: trainingPhase >= 1,
+    clusterSpin: 0,
+    hasPaddles: trainingPhase === 2,
+    hasPipes: trainingPhase === 2,
+    hasSpirals: trainingPhase === 2,
+    hasFloatPegs: trainingPhase === 2,
+    dropEvery: 0,
+    dropCount: 0,
+    autoDropSec: 0,
+    dropSpeedMul: 1,
+    wardDefs:
+      trainingPhase === 0
+        ? [{ ringIdx: 0, shape: 'arc', arc: 0.3, spd: 0.65, a: -1.5, iron: false }]
+        : trainingPhase === 1
+          ? [
+              { ringIdx: 0, shape: 'arc', arc: 0.44, spd: 0, a: Math.PI * 0.5, iron: true },
+              { ringIdx: 1, shape: 'scoop', arc: 0.46, spd: -0.95, a: 1.0, iron: false }
+            ]
+          : [
+              { ringIdx: 0, shape: 'arc', arc: 0.48, spd: 0, a: Math.PI * 0.5, iron: true },
+              { ringIdx: 1, shape: 'scoop', arc: 0.44, spd: -0.92, a: 1.35, iron: false }
+            ],
+    hasKey: false,
+    iceCount: 0,
+    stoneCount: 0
+  };
+
+  const c = corePos();
+  const ringR = coreR() + orbR() + 1;
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 - Math.PI / 2;
+    // Top orbs (i=0,1,8) are Candy Green (1) for Scoop Top-Drop; bottom orbs are Royal Blue (0) for Step 1!
+    const col = i === 0 || i === 1 || i === 8 ? 1 : i >= 4 && i <= 5 ? 0 : 2;
+    orbs.push({
+      x: c.x + Math.cos(a) * ringR,
+      y: c.y + Math.sin(a) * ringR,
+      vx: 0,
+      vy: 0,
+      col,
+      nova: false,
+      jackpot: i === 2,
+      lightning: false,
+      stone: false,
+      wild: false,
+      isKey: false,
+      hp: 1,
+      jelly: 0
+    });
+  }
+
+  const outer = getOutermostOrbEdge();
+  setupBoardContraptions(c, outer);
+
+  curCol = trainingPhase === 1 ? 1 : 0;
+  nxtCol = trainingPhase === 1 ? 0 : 1;
+  updateObjectiveBanner();
+  syncHud();
+
+  const msg =
+    trainingPhase === 0
+      ? '🎓 STEP 1: MATCH BLUE ORBS & HIT CORE!'
+      : trainingPhase === 1
+        ? '🥄 STEP 2: SHOOT INTO THE GLOWING SCOOP!'
+        : '🏓🎺 STEP 3: TRY BATS, WARP PIPE & SPIRAL!';
+  spawnPopup(W / 2, c.y + 112 * S, msg, '#ffe066', true);
 }
 
 function pickSmartColors(both = false) {
@@ -813,10 +1149,12 @@ function pickSmartColors(both = false) {
 function spawnSkyDropBalls(count = 1) {
   const c = corePos();
   const spdMul = spec.dropSpeedMul || 1;
+  const virtualOrbs = [...orbs, ...fallingOrbs];
   for (let i = 0; i < count; i++) {
     const spreadX = c.x + (Math.random() - 0.5) * 116 * S;
-    const col = pickSafeSeedColor(spreadX, c.y - coreR() - 30, orbR(), spec.colorCount, orbs);
-    fallingOrbs.push({
+    const estY = c.y - getOutermostOrbEdge();
+    const col = pickDisruptiveArmorColor(spreadX, estY, orbR(), spec.colorCount, virtualOrbs);
+    const fo = {
       x: spreadX,
       y: 62,
       vx: (Math.random() - 0.5) * 32 * spdMul,
@@ -824,7 +1162,9 @@ function spawnSkyDropBalls(count = 1) {
       col,
       jackpot: false,
       lightning: false
-    });
+    };
+    fallingOrbs.push(fo);
+    virtualOrbs.push(fo);
   }
   spawnPopup(c.x, 110, `☄️ +${count} ARMOR DROP!`, '#ff8fa3');
 }
@@ -892,14 +1232,20 @@ function finishPlayerTurn() {
  * Builds world-space polyline points for shaped guards ('chevron', 'scoop', 'sawtooth')
  * so visual rendering & capsule physics match to the exact pixel!
  */
-function getWardPolyline(w, c) {
-  const R = w.curR;
-  const ux = Math.cos(w.a);
-  const uy = Math.sin(w.a);
-  const dir = w.spd < 0 ? -1 : 1;
-  // Forward tangent unit vector (points in direction of guard's spin!)
-  const tx = -Math.sin(w.a) * dir;
-  const ty = Math.cos(w.a) * dir;
+function getEffectiveWardOmega(w) {
+  if (w.iron) return 0;
+  let mul = slowTimer > 0 ? 0.2 : 1.0;
+  if (guardStunTimer > 0) mul *= 0.22;
+  return w.spd * guardReverseSign * mul;
+}
+
+function getWardPolylineAt(w, c, angOverride = w.a) {
+  const R = w.curR + (guardStunTimer > 0 && !w.iron ? 8 * S : 0);
+  const ux = Math.cos(angOverride);
+  const uy = Math.sin(angOverride);
+  const dir = w.spd * guardReverseSign < 0 ? -1 : 1;
+  const tx = -Math.sin(angOverride) * dir;
+  const ty = Math.cos(angOverride) * dir;
 
   const pt = (rOff, tOff) => ({
     x: c.x + ux * (R + rOff) + tx * tOff,
@@ -909,24 +1255,10 @@ function getWardPolyline(w, c) {
   const span = Math.min(42 * S, Math.max(24 * S, R * w.arc));
 
   if (w.shape === 'chevron') {
-    // Outward V-Wing Wedge: banks incoming balls sharply sideways around the orbit!
     return [pt(-2 * S, -span), pt(16 * S, 0), pt(-2 * S, span)];
   }
 
-  if (w.shape === 'scoop') {
-    // Rotating J-Ladle Catcher Cup:
-    // Open outer mouth catches your shot, trailing hook carries it around the orbit,
-    // and open leading edge lets Core Gravity tip the ball inward onto the back of the Boss!
-    return [
-      pt(30 * S, -13 * S),
-      pt(24 * S, -24 * S),
-      pt(2 * S, -20 * S),
-      pt(0 * S, 15 * S)
-    ];
-  }
-
   if (w.shape === 'sawtooth') {
-    // Multi-faceted Zig-Zag Pinball Bumper!
     return [
       pt(0, -span),
       pt(13 * S, -span * 0.5),
@@ -939,6 +1271,16 @@ function getWardPolyline(w, c) {
   return null;
 }
 
+function getScoopCenterAt(w, c, angOverride = w.a) {
+  const scR = w.curR + 10 * S;
+  return {
+    x: c.x + Math.cos(angOverride) * scR,
+    y: c.y + Math.sin(angOverride) * scR,
+    r: (scoopMagnetTimer > 0 ? 25 : 19.5) * S,
+    ang: angOverride
+  };
+}
+
 function closestPointOnSegment(px, py, x1, y1, x2, y2) {
   const vx = x2 - x1;
   const vy = y2 - y1;
@@ -948,38 +1290,67 @@ function closestPointOnSegment(px, py, x1, y1, x2, y2) {
   return { x: x1 + t * vx, y: y1 + t * vy };
 }
 
-function checkWardHit(x, y, rad) {
-  if (phaseActive) return null;
+function checkWardHit(x, y, rad, dtOffset = 0, ignoreGuards = false) {
+  if (phaseActive || ignoreGuards) return null;
   const c = corePos();
   const dx = x - c.x;
   const dy = y - c.y;
   const d = Math.max(0.1, Math.hypot(dx, dy));
   const ang = Math.atan2(dy, dx);
-  const spdMul = slowTimer > 0 ? 0.2 : 1.0;
   const tubeR = 5.4 * S;
 
   for (const w of wards) {
-    const omega = w.iron ? 0 : w.spd * spdMul;
+    const omega = getEffectiveWardOmega(w);
+    const wAng = w.a + omega * dtOffset;
+
+    // 1. Outward Catcher Scoop Bucket: catches timed shots in its open cup!
+    if (w.shape === 'scoop') {
+      if (w.carryingShot && dtOffset === 0) continue;
+      const sc = getScoopCenterAt(w, c, wAng);
+      const sdist = Math.hypot(x - sc.x, y - sc.y);
+      if (sdist <= sc.r + rad * 0.35 && d >= w.curR - 8 * S) {
+        return {
+          nx: (x - sc.x) / Math.max(0.1, sdist),
+          ny: (y - sc.y) / Math.max(0.1, sdist),
+          cx: sc.x,
+          cy: sc.y,
+          pen: 0,
+          wallVx: 0,
+          wallVy: 0,
+          shape: 'scoop',
+          isScoopCradle: true,
+          ward: w,
+          iron: false
+        };
+      }
+      continue;
+    }
+
+    const effR = w.curR + (guardStunTimer > 0 && !w.iron ? 8 * S : 0);
+    const effArc = w.iron && shieldOpenTimer > 0 ? w.arc * 0.38 : w.arc;
 
     if (!w.shape || w.shape === 'arc') {
-      if (Math.abs(d - w.curR) < rad + tubeR) {
-        const diff = Math.atan2(Math.sin(ang - w.a), Math.cos(ang - w.a));
-        if (Math.abs(diff) < w.arc) {
-          const sign = d >= w.curR ? 1 : -1;
+      if (Math.abs(d - effR) < rad + tubeR) {
+        const diff = Math.atan2(Math.sin(ang - wAng), Math.cos(ang - wAng));
+        // When Iron Shield is cracked open by a Linked Bat, carve a central gate right at PI/2!
+        const inOpenCenterGap = w.iron && shieldOpenTimer > 0 && Math.abs(diff) < w.arc * 0.44;
+        if (!inOpenCenterGap && Math.abs(diff) < (w.iron && shieldOpenTimer > 0 ? w.arc : effArc)) {
+          const sign = d >= effR ? 1 : -1;
           const nx = (dx / d) * sign;
           const ny = (dy / d) * sign;
-          const cx = c.x + (dx / d) * w.curR;
-          const cy = c.y + (dy / d) * w.curR;
+          const cx = c.x + (dx / d) * effR;
+          const cy = c.y + (dy / d) * effR;
           return {
             nx,
             ny,
             cx,
             cy,
-            pen: rad + tubeR - Math.abs(d - w.curR),
+            pen: rad + tubeR - Math.abs(d - effR),
             wallVx: -omega * (cy - c.y),
             wallVy: omega * (cx - c.x),
             shape: 'arc',
             isScoopCradle: false,
+            ward: w,
             iron: w.iron
           };
         }
@@ -987,10 +1358,9 @@ function checkWardHit(x, y, rad) {
       continue;
     }
 
-    // Quick bounding-ring reject before checking polyline segments
-    if (Math.abs(d - (w.curR + 12 * S)) > rad + 48 * S) continue;
+    if (Math.abs(d - (effR + 12 * S)) > rad + 48 * S) continue;
 
-    const pts = getWardPolyline(w, c);
+    const pts = getWardPolylineAt(w, c, wAng);
     if (!pts) continue;
 
     for (let k = 0; k < pts.length - 1; k++) {
@@ -1001,8 +1371,6 @@ function checkWardHit(x, y, rad) {
       if (sdist < rad + tubeR && sdist > 0.001) {
         const nx = sdx / sdist;
         const ny = sdy / sdist;
-        // Detect if ball is inside the outer J-Scoop cradle (radial distance >= w.curR - 2*S)
-        const isScoopCradle = w.shape === 'scoop' && d >= w.curR - 2 * S;
         return {
           nx,
           ny,
@@ -1012,7 +1380,8 @@ function checkWardHit(x, y, rad) {
           wallVx: -omega * (cp.y - c.y),
           wallVy: omega * (cp.x - c.x),
           shape: w.shape,
-          isScoopCradle,
+          isScoopCradle: false,
+          ward: w,
           iron: w.iron
         };
       }
@@ -1021,25 +1390,95 @@ function checkWardHit(x, y, rad) {
   return null;
 }
 
-function checkPaddleHit(x, y, rad) {
+function getPaddleYAt(p, timeSec) {
+  const c = corePos();
+  return c.y + 38 * S + Math.sin(timeSec * p.spd + p.phase) * (104 * S);
+}
+
+function getPaddleHeight(p) {
+  return (p.baseH || p.h) * (paddleSuperTimer > 0 ? 1.38 : 1.0);
+}
+
+function computePaddleBounce(py, vx, vy, p, padY) {
+  const ph = getPaddleHeight(p);
+  const relY = Math.max(-1, Math.min(1, (py - padY) / (ph * 0.5)));
+  const speed = Math.max(335 * S, Math.hypot(vx, vy) * 1.06);
+  const baseAng = p.side === -1 ? -0.34 : Math.PI + 0.34;
+  const steer = relY * 0.46 * (p.side === -1 ? 1 : -1);
+  const outAng = baseAng + steer;
+  return { vx: Math.cos(outAng) * speed, vy: Math.sin(outAng) * speed };
+}
+
+function checkPaddleHit(x, y, rad, timeSec = null) {
   for (const p of paddles) {
-    if (Math.abs(x - p.x) <= p.w / 2 + rad && Math.abs(y - p.y) <= p.h / 2 + rad) {
-      return { nx: p.side === -1 ? 1 : -1, ny: -0.2, paddle: p };
+    const py = timeSec !== null ? getPaddleYAt(p, timeSec) : p.y;
+    const ph = getPaddleHeight(p);
+    if (Math.abs(x - p.x) <= p.w / 2 + rad && Math.abs(y - py) <= ph / 2 + rad) {
+      return { nx: p.side === -1 ? 1 : -1, padY: py, paddle: p };
     }
   }
   return null;
 }
 
-function checkFloatDeflectorHit(x, y, rad) {
+function getFloatDeflectorXAt(fd, timeSec) {
+  return fd.baseX + Math.sin(timeSec * 1.45 + fd.phase) * (28 * S);
+}
+
+function checkFloatDeflectorHit(x, y, rad, timeSec = null) {
   for (const fd of floatDeflectors) {
-    const dx = x - fd.x;
+    const fx = timeSec !== null ? getFloatDeflectorXAt(fd, timeSec) : fd.x;
+    const dx = x - fx;
     const dy = y - fd.y;
     const d = Math.hypot(dx, dy);
     if (d > 0.1 && d <= fd.r + rad) {
-      return { nx: dx / d, ny: dy / d };
+      return { nx: dx / d, ny: dy / d, fd, fx };
     }
   }
   return null;
+}
+
+function checkWarpPipeHit(x, y, rad) {
+  for (const pipe of warpPipes) {
+    if (Math.hypot(x - pipe.inX, y - pipe.inY) <= pipe.r + rad * 0.52) {
+      return pipe;
+    }
+  }
+  return null;
+}
+
+function checkSpiralHit(x, y, rad) {
+  for (const sp of spirals) {
+    if (Math.hypot(x - sp.inX, y - sp.inY) <= sp.r + rad * 0.55) {
+      return sp;
+    }
+  }
+  return null;
+}
+
+function spawnLinkPulse(x1, y1, x2, y2, color = '#38bdf8') {
+  linkPulses.push({ x1, y1, x2, y2, color, t: 0, dur: 0.42 });
+}
+
+function triggerToppleShockwave(tx, ty) {
+  spawnRing(tx, ty, '#fde047', 74 * S);
+  spawnBurst(tx, ty, '#fde047', 18, 1.15);
+  let cracked = 0;
+  for (let i = orbs.length - 1; i >= 0; i--) {
+    const o = orbs[i];
+    const d = Math.hypot(o.x - tx, o.y - ty);
+    if (d <= 58 * S) {
+      o.vy += 85 * S;
+      o.jelly = 1.0;
+      if (o.stone && cracked < 1) {
+        cracked++;
+        spawnBurst(o.x, o.y, '#94a3b8', 12, 0.9);
+        orbs.splice(i, 1);
+      } else if (o.hp > 1 && cracked < 2) {
+        cracked++;
+        o.hp--;
+      }
+    }
+  }
 }
 
 function triggerJackpotSpectacle(originX, originY) {
@@ -1126,6 +1565,7 @@ function triggerRainbowPrismPop(wildIdx) {
     streak++;
   }
   zeroMovesTimer = 0;
+  playerMatchWindow = 1.65;
   if (turnPendingEnd) turnSettleTimer = 0.5;
 
   combo++;
@@ -1161,6 +1601,8 @@ function triggerRainbowPrismPop(wildIdx) {
  */
 function resolveMatches() {
   if (won || lost) return false;
+  // Enemy Sky-Drops add armor to the problem and must NEVER auto-pop, damage Boss, or cause wins!
+  if (playerMatchWindow <= 0) return false;
   const oR = orbR();
   const launcher = lastFiredLauncher || getActiveLauncher();
   const colorVis = new Set();
@@ -1231,6 +1673,7 @@ function resolveMatches() {
 
   // Extend settle timers whenever a delayed slide-match pops!
   zeroMovesTimer = 0;
+  playerMatchWindow = 1.65;
   if (turnPendingEnd) turnSettleTimer = 0.5;
 
   combo++;
@@ -1241,6 +1684,12 @@ function resolveMatches() {
   // Charge Super Dragon Fury (+2 on Trick Shots or Multi-Combos, +1 on normal matches!)
   if (launcher.id !== 'dragon3d') {
     addDragonFury(combo > 1 || lastShotWasBanked ? 2 : 1);
+  }
+
+  // Reward +1 Swap on multi-combos (up to stage limit) so limited swaps reward skill!
+  if (combo >= 2 && swapsLeft < MAX_SWAPS_PER_STAGE) {
+    swapsLeft++;
+    spawnPopup(slingPos().x + 48 * S, slingPos().y - 18 * S, '+1 ⇄ SWAP!', '#6ee7b7');
   }
 
   if (launcher.chillOnHit) {
@@ -1382,12 +1831,6 @@ function triggerVictory() {
   turnPendingEnd = false;
   bossHp = 0;
   winTimer = 0.01;
-  const stars = lives === 3 && moves >= 4 ? 3 : lives >= 2 ? 2 : 1;
-  const coinReward = 45 + stars * 25 + streak * 10;
-  coins += coinReward;
-  score += moves * 350;
-  saveProgress(level + 1);
-  syncHud();
 
   sfx.playVictory();
   triggerFlash('#fff5cc', 0.5);
@@ -1395,6 +1838,34 @@ function triggerVictory() {
   spawnBurst(c.x, c.y, '#ffd84d', 58, 1.55);
   spawnRing(c.x, c.y, '#ffffff', 200);
   shake = 16;
+
+  // Hands-On Training Mode: seamlessly advance Step 1 -> Step 2 -> Step 3 -> Campaign!
+  if (isTrainingMode) {
+    syncHud();
+    if (trainingPhase < 2) {
+      setTimeout(() => {
+        initTrainingStage(trainingPhase + 1);
+      }, 950);
+    } else {
+      setTimeout(() => {
+        btnContinueMoves.classList.add('is-hidden');
+        winStars.textContent = '🎓 ★ ★ ★';
+        winHeading.textContent = 'TRAINING COMPLETE!';
+        winSub.textContent = 'You mastered Scoops, Target Bats, Pipes & Spirals!';
+        winScoreVal.textContent = 'READY!';
+        btnNextLevel.textContent = `PLAY LEVEL ${savedCampaignLevel} ▸`;
+        winModal.classList.remove('is-hidden');
+      }, 950);
+    }
+    return;
+  }
+
+  const stars = lives === 3 && moves >= 4 ? 3 : lives >= 2 ? 2 : 1;
+  const coinReward = 45 + stars * 25 + streak * 10;
+  coins += coinReward;
+  score += moves * 350;
+  saveProgress(level + 1);
+  syncHud();
 
   for (let k = 0; k < 5; k++) {
     fireworks.push({
@@ -1417,17 +1888,58 @@ function triggerVictory() {
   }, 1150);
 }
 
-// --- Pointer / Thumb Aiming ---
+// --- Pointer / Thumb Aiming & Pull-Back Cancel ---
+const cancelZonePos = () => ({ x: slingPos().x - 56 * S, y: slingPos().y + 10 });
+
 function ptFromEvent(e) {
   const r = canvas.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 
+function cancelPulledShot(showToast = true) {
+  if (!dragging) return;
+  const s = slingPos();
+  dragging = false;
+  aimCancelled = false;
+  dragMovedEnough = false;
+  aimVel = { x: 0, y: 0 };
+  if (showToast) {
+    sfx.playSwap();
+    spawnPopup(s.x, s.y - 38 * S, '✕ Shot Cancelled', '#cbd5e1');
+  }
+}
+
+canvas.addEventListener('contextmenu', (e) => {
+  if (dragging) {
+    e.preventDefault();
+    cancelPulledShot(true);
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && dragging) {
+    cancelPulledShot(true);
+  }
+});
+
 canvas.addEventListener('pointerdown', (e) => {
   sfx.unlock();
-  if (won || lost || shot || moves <= 0) return;
+  if (e.button === 2 && dragging) {
+    cancelPulledShot(true);
+    return;
+  }
+  if (menuOpen || tutorialModalOpen || won || lost || shot || moves <= 0) return;
   const p = ptFromEvent(e);
   const s = slingPos();
+  const cz = cancelZonePos();
+
+  // Second-finger tap on Cancel bubble while pulling back cancels immediately!
+  if (dragging) {
+    if (Math.hypot(p.x - cz.x, p.y - cz.y) < 30 * S) {
+      cancelPulledShot(true);
+    }
+    return;
+  }
 
   if (Math.hypot(p.x - (s.x + 52 * S), p.y - (s.y + 10)) < 25 * S) {
     swapColors();
@@ -1436,6 +1948,8 @@ canvas.addEventListener('pointerdown', (e) => {
 
   canvas.setPointerCapture(e.pointerId);
   dragging = true;
+  aimCancelled = false;
+  dragMovedEnough = false;
   updateAim(p);
 });
 
@@ -1446,7 +1960,33 @@ canvas.addEventListener('pointermove', (e) => {
 
 function updateAim(p) {
   const s = slingPos();
+  const cz = cancelZonePos();
   const launcher = getActiveLauncher();
+
+  const distSling = Math.hypot(p.x - s.x, p.y - s.y);
+  if (distSling > 24 * S) {
+    dragMovedEnough = true;
+  }
+
+  // Cancel pulled-back sling if player slides onto ✕ CANCEL bubble, back into sling center, or down into bottom tray!
+  const onCancelBtn = Math.hypot(p.x - cz.x, p.y - cz.y) <= 27 * S;
+  const backInSling = dragMovedEnough && distSling <= 23 * S;
+  const draggedToBottomEdge = p.y >= H - 72;
+
+  if (onCancelBtn || backInSling || draggedToBottomEdge) {
+    aimCancelled = true;
+    aimVel = { x: 0, y: 0 };
+    return;
+  }
+
+  // Also keep resting tap right on sling neutral until pulled out
+  if (!dragMovedEnough && distSling <= 18 * S) {
+    aimCancelled = true;
+    aimVel = { x: 0, y: 0 };
+    return;
+  }
+
+  aimCancelled = false;
   let dx = s.x - p.x;
   let dy = s.y - p.y;
 
@@ -1467,8 +2007,21 @@ function updateAim(p) {
 
 canvas.addEventListener('pointerup', () => {
   if (!dragging) return;
+  const wasCancelled = aimCancelled;
+  const hadPulled = dragMovedEnough;
   dragging = false;
-  if (Math.hypot(aimVel.x, aimVel.y) < 65 * S) return;
+  aimCancelled = false;
+  dragMovedEnough = false;
+
+  if (wasCancelled || Math.hypot(aimVel.x, aimVel.y) < 65 * S) {
+    if (wasCancelled && hadPulled) {
+      const s = slingPos();
+      sfx.playSwap();
+      spawnPopup(s.x, s.y - 38 * S, '✕ Shot Cancelled', '#cbd5e1');
+    }
+    aimVel = { x: 0, y: 0 };
+    return;
+  }
 
   const s = slingPos();
   const launcher = getActiveLauncher();
@@ -1517,17 +2070,166 @@ canvas.addEventListener('pointerup', () => {
 
 canvas.addEventListener('pointercancel', () => {
   dragging = false;
+  aimCancelled = false;
+  dragMovedEnough = false;
 });
 
 // --- Controls ---
 function swapColors() {
-  if (won || lost || shot) return;
+  if (menuOpen || tutorialModalOpen || won || lost || shot) return;
+  sfx.unlock();
+  const s = slingPos();
+
+  if (!wildActive && curCol === nxtCol) {
+    sfx.playSwap();
+    spawnPopup(s.x + 36 * S, s.y - 26 * S, 'Same Orb Color!', '#bae6fd');
+    return;
+  }
+
+  if (swapsLeft <= 0) {
+    sfx.playSwap();
+    shake = 4;
+    spawnPopup(W / 2, s.y - 48 * S, '🚫 0 SWAPS LEFT! (2x Chain = +1 ⇄)', '#ff8fa3', true);
+    return;
+  }
+
+  swapsLeft--;
   const t = curCol;
   curCol = nxtCol;
   nxtCol = t;
+  sfx.playSwap();
+  syncHud();
+  spawnPopup(s.x + 38 * S, s.y - 26 * S, `⇄ Swap (${swapsLeft} left)`, '#6ee7b7');
+}
+
+// --- Main Menu & Animated Tutorial Demo Modal ---
+const demoPlayer = tutDemoCanvas ? new TutorialDemoPlayer(tutDemoCanvas) : null;
+let curTutSlide = 0;
+
+function syncTutorialSlide(idx) {
+  curTutSlide = ((idx % TUTORIAL_SLIDES.length) + TUTORIAL_SLIDES.length) % TUTORIAL_SLIDES.length;
+  const slide = TUTORIAL_SLIDES[curTutSlide];
+  if (tutStepPill) tutStepPill.textContent = `DEMO ${curTutSlide + 1} / ${TUTORIAL_SLIDES.length}`;
+  if (tutTitle) tutTitle.textContent = slide.title;
+  if (tutDesc) tutDesc.textContent = slide.desc;
+  if (demoPlayer) demoPlayer.setSlide(curTutSlide);
+
+  if (tutDots) {
+    tutDots.innerHTML = '';
+    TUTORIAL_SLIDES.forEach((_, i) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = `tut-dot${i === curTutSlide ? ' is-active' : ''}`;
+      dot.setAttribute('aria-label', `Demo ${i + 1}`);
+      dot.addEventListener('click', () => {
+        sfx.unlock();
+        sfx.playSwap();
+        syncTutorialSlide(i);
+      });
+      tutDots.appendChild(dot);
+    });
+  }
+}
+
+function openMainMenu() {
+  menuOpen = true;
+  tutorialModalOpen = false;
+  dragging = false;
+  if (demoPlayer) demoPlayer.stop();
+  tutorialModal?.classList.add('is-hidden');
+  mainMenu?.classList.remove('is-hidden');
+  syncHud();
+}
+
+function closeMainMenuAndPlay() {
   sfx.unlock();
   sfx.playSwap();
+  menuOpen = false;
+  tutorialModalOpen = false;
+  if (demoPlayer) demoPlayer.stop();
+  mainMenu?.classList.add('is-hidden');
+  tutorialModal?.classList.add('is-hidden');
+  if (isTrainingMode) {
+    initLevel(savedCampaignLevel);
+  } else {
+    updateObjectiveBanner();
+    syncHud();
+  }
 }
+
+function openTutorialDemos(startIdx = 0) {
+  sfx.unlock();
+  sfx.playSwap();
+  tutorialModalOpen = true;
+  dragging = false;
+  mainMenu?.classList.add('is-hidden');
+  tutorialModal?.classList.remove('is-hidden');
+  syncTutorialSlide(startIdx);
+  demoPlayer?.start();
+}
+
+btnMenu?.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playSwap();
+  openMainMenu();
+});
+
+btnMenuPlay?.addEventListener('click', closeMainMenuAndPlay);
+
+btnMenuTutorial?.addEventListener('click', () => openTutorialDemos(0));
+
+btnMenuPractice?.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playBooster();
+  menuOpen = false;
+  tutorialModalOpen = false;
+  demoPlayer?.stop();
+  mainMenu?.classList.add('is-hidden');
+  tutorialModal?.classList.add('is-hidden');
+  initTrainingStage(0);
+});
+
+btnTutClose?.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playSwap();
+  tutorialModalOpen = false;
+  demoPlayer?.stop();
+  tutorialModal?.classList.add('is-hidden');
+  if (menuOpen) {
+    mainMenu?.classList.remove('is-hidden');
+  }
+});
+
+btnTutPrev?.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playSwap();
+  syncTutorialSlide(curTutSlide - 1);
+});
+
+btnTutNext?.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playSwap();
+  syncTutorialSlide(curTutSlide + 1);
+});
+
+btnTutTry?.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playBooster();
+  menuOpen = false;
+  tutorialModalOpen = false;
+  demoPlayer?.stop();
+  mainMenu?.classList.add('is-hidden');
+  tutorialModal?.classList.add('is-hidden');
+  // Map demo slide directly to matching training phase!
+  const phaseMap = [0, 1, 2, 2, 0];
+  initTrainingStage(phaseMap[curTutSlide] ?? 0);
+});
+
+btnExitTutorial?.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playSwap();
+  initLevel(savedCampaignLevel);
+});
 
 btnStageCycle.addEventListener('click', () => {
   sfx.unlock();
@@ -1747,6 +2449,14 @@ btnContinueMoves.addEventListener('click', () => {
 
 btnNextLevel.addEventListener('click', () => {
   sfx.unlock();
+  if (isTrainingMode) {
+    if (lost) {
+      initTrainingStage(trainingPhase);
+    } else {
+      initLevel(savedCampaignLevel);
+    }
+    return;
+  }
   if (!lost) manualTuneOverride = false;
   initLevel(lost ? level : level + 1);
 });
@@ -1917,49 +2627,254 @@ function drawCartoon3DBall(x, y, r, o, now, sx = 1, sy = 1, rot = 0) {
   ctx.restore();
 }
 
-function drawPongPaddlesAndFloatPegs() {
+function drawLinkedContraptions(c, now, lockedPaddle = null, activePipe = null, activeSpiral = null) {
+  // 1. Subtle Mechanical Link Tethers (shows how Bats, Switches, Pipes & Spirals connect!)
+  ctx.save();
+  ctx.lineWidth = 2 * S;
+  ctx.setLineDash([5, 5]);
+
   paddles.forEach((p) => {
+    ctx.strokeStyle = shieldOpenTimer > 0 ? 'rgba(56, 189, 248, 0.68)' : 'rgba(56, 189, 248, 0.18)';
+    ctx.beginPath();
+    ctx.moveTo(p.x + (p.side === -1 ? p.w / 2 : -p.w / 2), p.y);
+    ctx.lineTo(c.x + p.side * (coreR() + 26 * S), c.y + 24 * S);
+    ctx.stroke();
+  });
+
+  floatDeflectors.forEach((fd) => {
+    const targetPipe = warpPipes[0];
+    const tx = fd.linkType === 'pipe_scoop' && targetPipe ? targetPipe.outX : c.x;
+    const ty = fd.linkType === 'pipe_scoop' && targetPipe ? targetPipe.outY : c.y + 34 * S;
+    ctx.strokeStyle = guardStunTimer > 0 || scoopMagnetTimer > 0 ? 'rgba(253, 224, 71, 0.65)' : 'rgba(253, 224, 71, 0.2)';
+    ctx.beginPath();
+    ctx.moveTo(fd.x, fd.y);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // 2. Warp Pipes (Intake IN -> Curved Conduit -> Exit Spout OUT behind guards!)
+  warpPipes.forEach((pipe) => {
+    const isHighlighted = activePipe === pipe || pipe.pulse > 0 || pipe.lockedTimer > 0;
+    const ctrlX = pipe.side < 0 ? 18 * S : W - 18 * S;
+    const ctrlY = c.y - 10 * S;
+
+    ctx.save();
+    // Curved Pipe Conduit
+    ctx.strokeStyle = isHighlighted ? 'rgba(110, 231, 183, 0.78)' : 'rgba(16, 185, 129, 0.34)';
+    ctx.lineWidth = 7 * S;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(pipe.inX, pipe.inY);
+    ctx.quadraticCurveTo(ctrlX, ctrlY, pipe.outX, pipe.outY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Intake Pipe Mouth (IN)
+    const drawPipeMouth = (x, y, rad, ang, label, isOut) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(ang);
+
+      // Outer Brass/Emerald Flange
+      ctx.fillStyle = isOut ? '#059669' : '#10b981';
+      ctx.strokeStyle = isHighlighted ? '#fde047' : '#022c22';
+      ctx.lineWidth = 2.6 * S;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Flange Collar Lip
+      ctx.fillStyle = pipe.lockedTimer > 0 && isOut ? '#fde047' : '#6ee7b7';
+      ctx.beginPath();
+      ctx.roundRect(-rad * 0.95, -rad * 1.08, rad * 1.9, 6.5 * S, 3 * S);
+      ctx.fill();
+      ctx.stroke();
+
+      // Dark Pipe Tunnel
+      ctx.fillStyle = '#022c22';
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+
+      ctx.font = `900 ${Math.round(8.5 * S)}px 'Fredoka', sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#022c22';
+      ctx.strokeText(label, x, y + rad + 8 * S);
+      ctx.fillStyle = isHighlighted ? '#fde047' : '#a7f3d0';
+      ctx.fillText(label, x, y + rad + 8 * S);
+    };
+
+    const inAng = Math.atan2(slingPos().y - pipe.inY, slingPos().x - pipe.inX) + Math.PI / 2;
+    const effOutAng = pipe.lockedTimer > 0 ? Math.atan2(c.y - pipe.outY, c.x - pipe.outX) : pipe.outAng;
+    drawPipeMouth(pipe.inX, pipe.inY, pipe.r, inAng, '🎺 IN', false);
+    drawPipeMouth(pipe.outX, pipe.outY, pipe.r * 0.86, effOutAng + Math.PI / 2, pipe.lockedTimer > 0 ? '🎯 OUT' : 'OUT', true);
+    ctx.restore();
+  });
+
+  // 3. Spiral Vortex Portals (Swirling Entry Spiral -> Twin Exit Spiral!)
+  spirals.forEach((sp) => {
+    const isHi = activeSpiral === sp || sp.pulse > 0;
+    ctx.save();
+    ctx.strokeStyle = isHi ? 'rgba(240, 171, 252, 0.78)' : 'rgba(192, 132, 252, 0.26)';
+    ctx.lineWidth = 3 * S;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.moveTo(sp.inX, sp.inY);
+    ctx.quadraticCurveTo(c.x, c.y - 115 * S, sp.outX, sp.outY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const drawVortex = (x, y, rad, dir, label) => {
+      ctx.save();
+      ctx.translate(x, y);
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, rad * 1.25);
+      glow.addColorStop(0, '#fdf4ff');
+      glow.addColorStop(0.5, 'rgba(217, 70, 239, 0.62)');
+      glow.addColorStop(1, 'rgba(88, 28, 135, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 1.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.rotate(now * 0.0042 * dir);
+      for (let arm = 0; arm < 3; arm++) {
+        ctx.save();
+        ctx.rotate((arm * Math.PI * 2) / 3);
+        ctx.strokeStyle = arm === 0 ? '#fde047' : '#f0abfc';
+        ctx.lineWidth = 2.4 * S;
+        ctx.beginPath();
+        for (let a = 0; a < Math.PI * 2.1; a += 0.25) {
+          const rr = (a / (Math.PI * 2.1)) * rad * 0.95;
+          const px = Math.cos(a) * rr;
+          const py = Math.sin(a) * rr;
+          if (a === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      ctx.font = `900 ${Math.round(8.5 * S)}px 'Fredoka', sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#2e1065';
+      ctx.strokeText(label, x, y + rad + 9 * S);
+      ctx.fillStyle = isHi ? '#fde047' : '#f5d0fe';
+      ctx.fillText(label, x, y + rad + 9 * S);
+    };
+
+    drawVortex(sp.inX, sp.inY, sp.r, 1, '🌀 IN');
+    drawVortex(sp.outX, sp.outY, sp.r * 0.85, -1, 'OUT');
+    ctx.restore();
+  });
+
+  // 4. Side Pong Bats (with Super-Bat Expansion & Green/Cyan Target-Lock Halo!)
+  paddles.forEach((p) => {
+    const ph = getPaddleHeight(p);
+    const isLocked = lockedPaddle === p;
+    const isSuper = paddleSuperTimer > 0;
+
     ctx.save();
     ctx.translate(p.x, p.y);
+
+    if (isLocked || isSuper) {
+      ctx.shadowColor = isLocked ? '#4ade80' : '#38bdf8';
+      ctx.shadowBlur = 16;
+    }
+
     ctx.fillStyle = 'rgba(0,0,0,0.4)';
     ctx.beginPath();
-    ctx.roundRect(-p.w / 2 + 2, -p.h / 2 + 3, p.w, p.h, 7);
+    ctx.roundRect(-p.w / 2 + 2, -ph / 2 + 3, p.w, ph, 7);
     ctx.fill();
 
     const g = ctx.createLinearGradient(-p.w / 2, 0, p.w / 2, 0);
-    g.addColorStop(0, '#ffb703');
-    g.addColorStop(0.5, '#fff099');
-    g.addColorStop(1, '#d97706');
+    if (isLocked) {
+      g.addColorStop(0, '#22c55e');
+      g.addColorStop(0.5, '#bbf7d0');
+      g.addColorStop(1, '#15803d');
+    } else if (isSuper) {
+      g.addColorStop(0, '#38bdf8');
+      g.addColorStop(0.5, '#e0f2fe');
+      g.addColorStop(1, '#0284c7');
+    } else {
+      g.addColorStop(0, '#ffb703');
+      g.addColorStop(0.5, '#fff099');
+      g.addColorStop(1, '#d97706');
+    }
     ctx.fillStyle = g;
-    ctx.strokeStyle = '#4a2500';
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = isLocked ? '#ffffff' : '#4a2500';
+    ctx.lineWidth = isLocked ? 2.8 : 2.2;
     ctx.beginPath();
-    ctx.roundRect(-p.w / 2, -p.h / 2, p.w, p.h, 7);
+    ctx.roundRect(-p.w / 2, -ph / 2, p.w, ph, 7);
     ctx.fill();
     ctx.stroke();
 
     const innerX = p.side === -1 ? p.w / 2 - 3 : -p.w / 2;
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(innerX, -p.h * 0.36, 3, p.h * 0.72);
+    ctx.fillStyle = isLocked ? '#fde047' : '#38bdf8';
+    ctx.fillRect(innerX, -ph * 0.38, 3, ph * 0.76);
     ctx.restore();
   });
 
+  // 5. Linked Gear Switch Bumpers
   floatDeflectors.forEach((fd) => {
     ctx.save();
     ctx.translate(fd.x, fd.y);
-    ctx.rotate(Math.PI / 4);
-    const sz = fd.r * 1.25;
+    const scale = 1 + (fd.hitAnim || 0) * 0.25;
+    ctx.scale(scale, scale);
+    ctx.rotate(gearSpin * 0.8);
+
+    // Gear teeth
+    ctx.fillStyle = '#f59e0b';
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 2;
+    for (let k = 0; k < 6; k++) {
+      ctx.save();
+      ctx.rotate((k * Math.PI) / 3);
+      ctx.beginPath();
+      ctx.roundRect(-4 * S, -fd.r * 1.18, 8 * S, fd.r * 2.36, 2 * S);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.fillStyle = '#fbbf24';
-    ctx.strokeStyle = '#4a2500';
-    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.roundRect(-sz / 2, -sz / 2, sz, sz, 4);
+    ctx.arc(0, 0, fd.r * 0.9, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
-    ctx.arc(0, 0, fd.r * 0.38, 0, Math.PI * 2);
+    ctx.arc(0, 0, fd.r * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+
+  // 6. Traveling Link Energy Pulses
+  linkPulses.forEach((lp) => {
+    const p = Math.min(1, lp.t / lp.dur);
+    const lx = lp.x1 + (lp.x2 - lp.x1) * p;
+    const ly = lp.y1 + (lp.y2 - lp.y1) * p;
+    ctx.save();
+    ctx.strokeStyle = lp.color;
+    ctx.globalAlpha = 1 - p * 0.6;
+    ctx.lineWidth = 3 * S;
+    ctx.beginPath();
+    ctx.moveTo(lp.x1, lp.y1);
+    ctx.lineTo(lx, ly);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(lx, ly, 5.5 * S, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   });
@@ -2009,8 +2924,9 @@ function drawCartoonLauncher(s, aimAngle, pullX, pullY, now) {
     });
     ctx.restore();
 
-    const bx = dragging ? pullX : s.x;
-    const by = dragging ? pullY : s.y - 4 * S;
+    const activePull = dragging && !aimCancelled;
+    const bx = activePull ? pullX : s.x;
+    const by = activePull ? pullY : s.y - 4 * S;
     ctx.strokeStyle = '#592808';
     ctx.lineWidth = 4.5 * S;
     ctx.beginPath();
@@ -2055,7 +2971,7 @@ function drawCartoonLauncher(s, aimAngle, pullX, pullY, now) {
     ctx.lineWidth = 6.5 * S;
     ctx.stroke();
 
-    const pullOff = dragging ? 14 * S : 2 * S;
+    const pullOff = dragging && !aimCancelled ? 14 * S : 2 * S;
     ctx.strokeStyle = '#bae6fd';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
@@ -2104,6 +3020,233 @@ function drawCartoonLauncher(s, aimAngle, pullX, pullY, now) {
 initLevel(level);
 let lastTime = performance.now();
 
+function computeAimPreview(c, s, cR, oR, GM, launcher, elapsed) {
+  const maxSteps = 148;
+  const sdt = 0.015;
+  let px = s.x;
+  let py = s.y;
+  let vx = aimVel.x;
+  let vy = aimVel.y;
+  let simElapsed = 0;
+  let simIgnoreGuards = 0;
+  let simPipeCooldown = 0;
+  let simSpiralCooldown = 0;
+  let wardBounces = 0;
+
+  let lockedPaddle = null;
+  let activePipe = null;
+  let activeSpiral = null;
+  let ghostRailWait = null;
+  let previewBanked = false;
+  let previewScooped = false;
+  let scoopArcWard = null;
+  let targetReticle = null;
+  const dots = [];
+
+  for (let i = 0; i < maxSteps; i++) {
+    simElapsed += sdt;
+    const simTime = elapsed + simElapsed;
+    if (simIgnoreGuards > 0) simIgnoreGuards -= sdt;
+    if (simPipeCooldown > 0) simPipeCooldown -= sdt;
+    if (simSpiralCooldown > 0) simSpiralCooldown -= sdt;
+
+    const dx = c.x - px;
+    const dy = c.y - py;
+    const d2 = Math.max(900, dx * dx + dy * dy);
+    const d = Math.sqrt(d2);
+    vx += (dx / d) * (GM / d2) * sdt;
+    vy += (dy / d) * (GM / d2) * sdt;
+    px += vx * sdt;
+    py += vy * sdt;
+
+    // Detect if aim crosses a Pong Bat vertical rail while bat is still moving toward it!
+    if (!lockedPaddle && !ghostRailWait && !previewBanked) {
+      for (const p of paddles) {
+        if (Math.abs(px - p.x) <= p.w / 2 + oR * 0.85 && py > c.y - 80 * S && py < c.y + 155 * S) {
+          const futurePadY = getPaddleYAt(p, simTime);
+          const ph = getPaddleHeight(p);
+          if (Math.abs(py - futurePadY) > ph / 2 + oR * 0.85) {
+            ghostRailWait = { x: p.x, y: py, paddle: p };
+          }
+        }
+      }
+    }
+
+    // 1. Time-Accurate Pong Bat Bounce + Extended Target Sight!
+    const pad = checkPaddleHit(px, py, oR * 0.85, simTime);
+    if (pad) {
+      const b = computePaddleBounce(py, vx, vy, pad.paddle, pad.padY);
+      vx = b.vx;
+      vy = b.vy;
+      px = pad.paddle.x + pad.nx * (pad.paddle.w / 2 + oR + 3);
+      previewBanked = true;
+      lockedPaddle = pad.paddle;
+      ghostRailWait = null;
+    }
+
+    // 2. Time-Accurate Gear Switch Bumper Bounce
+    const fd = checkFloatDeflectorHit(px, py, oR * 0.8, simTime);
+    if (fd) {
+      const dot = vx * fd.nx + vy * fd.ny;
+      if (dot < 0) {
+        vx -= 1.9 * dot * fd.nx;
+        vy -= 1.9 * dot * fd.ny;
+      }
+      px += fd.nx * 3;
+      py += fd.ny * 3;
+      previewBanked = true;
+    }
+
+    // 3. Warp Pipe Entry -> Pop Out Preview!
+    if (simPipeCooldown <= 0) {
+      const pipe = checkWarpPipeHit(px, py, oR * 0.8);
+      if (pipe) {
+        activePipe = pipe;
+        previewBanked = true;
+        simElapsed += 0.22;
+        simPipeCooldown = 0.5;
+        simIgnoreGuards = 0.32;
+        px = pipe.outX;
+        py = pipe.outY;
+        const outA = pipe.lockedTimer > 0 ? Math.atan2(c.y - py, c.x - px) : pipe.outAng;
+        const outSpd = 355 * S;
+        vx = Math.cos(outA) * outSpd;
+        vy = Math.sin(outA) * outSpd;
+      }
+    }
+
+    // 4. Spiral Vortex Entry -> Twin Exit Slingshot Preview!
+    if (simSpiralCooldown <= 0) {
+      const sp = checkSpiralHit(px, py, oR * 0.8);
+      if (sp) {
+        activeSpiral = sp;
+        previewBanked = true;
+        simElapsed += 0.24;
+        simSpiralCooldown = 0.55;
+        simIgnoreGuards = 0.32;
+        px = sp.outX;
+        py = sp.outY;
+        const outA = Math.atan2(c.y - py, c.x - px);
+        const outSpd = 360 * S;
+        vx = Math.cos(outA) * outSpd;
+        vy = Math.sin(outA) * outSpd;
+      }
+    }
+
+    // 5. Time-Accurate Guard & Catcher Scoop Preview!
+    const wn = checkWardHit(px, py, oR * 0.72, simElapsed, simIgnoreGuards > 0);
+    let stopHere = false;
+    if (wn) {
+      if (wn.isScoopCradle) {
+        previewScooped = true;
+        scoopArcWard = wn.ward;
+        dots.push({ x: px, y: py, kind: 'scoop', frac: i / maxSteps });
+
+        // Simulate the 12-o'clock Topple Drop onto the top of the round!
+        let dropY = c.y - wn.ward.curR + 4 * S;
+        const dropX = c.x;
+        let hitTop = null;
+        for (let stepD = 0; stepD < 40; stepD++) {
+          dropY += 5.5 * S;
+          if (stepD % 2 === 0) {
+            dots.push({ x: dropX, y: dropY, kind: 'scoop', frac: 0.35 });
+          }
+          if (Math.hypot(dropX - c.x, dropY - c.y) <= cR + oR) {
+            hitTop = { x: dropX, y: dropY, label: '🥄 TOP CORE CRIT!', color: '#fde047' };
+            break;
+          }
+          const topOrb = orbs.find((o) => Math.hypot(o.x - dropX, o.y - dropY) <= oR * 1.95);
+          if (topOrb) {
+            const isMatch = wildActive || topOrb.col === curCol;
+            hitTop = {
+              x: topOrb.x,
+              y: topOrb.y,
+              label: isMatch ? '🥄 CATCH & MATCH!' : '🥄 CATCH & TOP DROP!',
+              color: '#fde047'
+            };
+            break;
+          }
+        }
+        targetReticle = hitTop || { x: c.x, y: c.y - cR - oR, label: '🥄 TOP DROP!', color: '#fde047' };
+        break;
+      } else if ((wn.shape === 'chevron' || wn.shape === 'sawtooth') && wardBounces < 1) {
+        const dot = vx * wn.nx + vy * wn.ny;
+        if (dot < 0) {
+          vx -= 1.9 * dot * wn.nx;
+          vy -= 1.9 * dot * wn.ny;
+        }
+        px += wn.nx * (wn.pen + 2);
+        py += wn.ny * (wn.pen + 2);
+        previewBanked = true;
+        wardBounces++;
+      } else {
+        stopHere = true;
+      }
+    }
+
+    const maxNormalSteps = previewBanked ? maxSteps : launcher.aimSteps + 12;
+    if (i > maxNormalSteps) break;
+
+    if (i % 2 === 0 || stopHere) {
+      dots.push({
+        x: px,
+        y: py,
+        kind: stopHere ? 'blocked' : lockedPaddle ? 'locked' : previewBanked ? 'banked' : 'normal',
+        frac: i / maxNormalSteps
+      });
+    }
+
+    if (stopHere) {
+      targetReticle = { x: px, y: py, label: '✕ GUARD', color: '#ff3b5c', blocked: true };
+      break;
+    }
+
+    const distCore = Math.hypot(px - c.x, py - c.y);
+    if (distCore <= cR + oR) {
+      targetReticle = {
+        x: px,
+        y: py,
+        label: lockedPaddle ? '🏓 BAT CORE CRIT!' : '💥 CORE CRIT!',
+        color: '#fde047'
+      };
+      break;
+    }
+
+    const hitO = orbs.find((o) => Math.hypot(o.x - px, o.y - py) <= oR * 1.94);
+    if (hitO) {
+      const isMatch = wildActive || (!hitO.stone && hitO.col === curCol) || hitO.jackpot || hitO.lightning;
+      targetReticle = {
+        x: hitO.x,
+        y: hitO.y,
+        label: lockedPaddle
+          ? isMatch
+            ? '🎯 BAT MATCH LOCK!'
+            : '🎯 TARGET LOCK!'
+          : activePipe
+            ? '🎺 PIPE HIT!'
+            : activeSpiral
+              ? '🌀 SPIRAL HIT!'
+              : isMatch
+                ? '✨ MATCH!'
+                : '',
+        color: isMatch ? '#4ade80' : lockedPaddle || previewBanked ? '#38bdf8' : '#ffffff'
+      };
+      break;
+    }
+  }
+
+  return {
+    dots,
+    lockedPaddle,
+    activePipe,
+    activeSpiral,
+    ghostRailWait,
+    previewScooped,
+    scoopArcWard,
+    targetReticle
+  };
+}
+
 function frame(now) {
   const dt = Math.min(0.033, (now - lastTime) / 1000);
   lastTime = now;
@@ -2126,15 +3269,32 @@ function frame(now) {
       slowTimer = Math.max(0, slowTimer - dt);
       if (slowTimer === 0) syncHud();
     }
+    if (shieldOpenTimer > 0) shieldOpenTimer = Math.max(0, shieldOpenTimer - dt);
+    if (guardStunTimer > 0) guardStunTimer = Math.max(0, guardStunTimer - dt);
+    if (scoopMagnetTimer > 0) scoopMagnetTimer = Math.max(0, scoopMagnetTimer - dt);
+    if (paddleSuperTimer > 0) paddleSuperTimer = Math.max(0, paddleSuperTimer - dt);
     if (won) winTimer += dt;
 
     paddles.forEach((p) => {
       p.x = p.side === -1 ? 18 * S : W - 18 * S;
-      p.y = c.y + 38 * S + Math.sin(elapsed * p.spd + p.phase) * (108 * S);
+      p.y = getPaddleYAt(p, elapsed);
+      p.h = getPaddleHeight(p);
     });
     floatDeflectors.forEach((fd) => {
-      fd.x = fd.baseX + Math.sin(elapsed * 1.45 + fd.phase) * (28 * S);
+      fd.x = getFloatDeflectorXAt(fd, elapsed);
+      if (fd.hitAnim > 0) fd.hitAnim = Math.max(0, fd.hitAnim - dt * 3.2);
     });
+    warpPipes.forEach((pipe) => {
+      if (pipe.pulse > 0) pipe.pulse = Math.max(0, pipe.pulse - dt * 2.5);
+      if (pipe.lockedTimer > 0) pipe.lockedTimer = Math.max(0, pipe.lockedTimer - dt);
+    });
+    spirals.forEach((sp) => {
+      if (sp.pulse > 0) sp.pulse = Math.max(0, sp.pulse - dt * 2.5);
+    });
+    for (let i = linkPulses.length - 1; i >= 0; i--) {
+      linkPulses[i].t += dt;
+      if (linkPulses[i].t >= linkPulses[i].dur) linkPulses.splice(i, 1);
+    }
 
     for (let i = fireworks.length - 1; i >= 0; i--) {
       fireworks[i].delay -= dt;
@@ -2147,18 +3307,59 @@ function frame(now) {
       }
     }
 
-    // Dynamic Expanding Guard Orbits
+    // Dynamic Expanding Guard Orbits + Scoop Carry-to-Top-Drop Drive!
     const outerEdge = getOutermostOrbEdge();
-    const spdMul = slowTimer > 0 ? 0.2 : 1.0;
     wards.forEach((w) => {
-      if (!w.iron) w.a += w.spd * spdMul * dt;
+      if (w.tipAnim > 0) w.tipAnim = Math.max(0, w.tipAnim - dt * 2.8);
       const targetR = outerEdge + (15 + w.ringIdx * 22) * S;
       const minSafeR = outerEdge + (9 + w.ringIdx * 20) * S;
       w.curR = Math.max(minSafeR, w.curR + (targetR - w.curR) * Math.min(1, dt * 10));
+
+      if (w.carryingShot && shot && shot.caughtByWard === w) {
+        // Carry the caught ball briskly around the ring to 12 o'clock (-PI/2), then drop onto top of the round!
+        const carryDir = w.spd * guardReverseSign < 0 ? -1 : 1;
+        const carryStep = 2.45 * dt;
+        w.a += carryDir * carryStep;
+        shot.carryTravel = (shot.carryTravel || 0) + carryStep;
+        const sc = getScoopCenterAt(w, c);
+        shot.x = sc.x;
+        shot.y = sc.y;
+        shot.age = 0;
+        shot.trail.push({ x: shot.x, y: shot.y });
+        if (shot.trail.length > 16) shot.trail.shift();
+
+        const diffTop = Math.atan2(Math.sin(w.a - -Math.PI / 2), Math.cos(w.a - -Math.PI / 2));
+        if (shot.carryTravel >= 0.2 && Math.abs(diffTop) <= 0.14) {
+          w.a = -Math.PI / 2;
+          w.carryingShot = false;
+          w.tipAnim = 1.0;
+          shot.caughtByWard = null;
+          shot.toppleDrop = true;
+          shot.ignoreGuardsTimer = 0.38;
+          shot.x = c.x;
+          shot.y = c.y - w.curR + 4 * S;
+          shot.vx = 0;
+          shot.vy = 325 * S;
+          sfx.playPaddleBank();
+          spawnBurst(shot.x, shot.y, '#fde047', 16, 1.05);
+          spawnPopup(c.x, shot.y - 16 * S, '⬇ TOPPLE DROP!', '#fde047', true);
+        }
+      } else if (!w.iron) {
+        w.a += getEffectiveWardOmega(w) * dt;
+      }
     });
 
-    // Real-Time Accelerating Sky-Drop Waves (Lv 9+: drops faster & faster as levels climb; paused by Freeze!)
-    if (spec.autoDropSec > 0 && hasFiredThisStage && !won && !lost && slowTimer <= 0 && moves > 0) {
+    // Real-Time Accelerating Sky-Drop Waves (paused while Menu/Tutorial open or Freeze active!)
+    if (
+      !menuOpen &&
+      !tutorialModalOpen &&
+      spec.autoDropSec > 0 &&
+      hasFiredThisStage &&
+      !won &&
+      !lost &&
+      slowTimer <= 0 &&
+      moves > 0
+    ) {
       const prevTick = Math.floor(autoDropTimer * 5);
       autoDropTimer -= dt;
       if (autoDropTimer <= 0) {
@@ -2187,7 +3388,7 @@ function frame(now) {
       overloadTimer = Math.max(0, overloadTimer - dt * 2);
     }
 
-    // Falling Sky-Drop Reinforcements (accelerate with level dropSpeedMul!)
+    // Falling Sky-Drop Reinforcements
     const fallMul = spec.dropSpeedMul || 1;
     for (let i = fallingOrbs.length - 1; i >= 0; i--) {
       const fo = fallingOrbs[i];
@@ -2210,12 +3411,14 @@ function frame(now) {
         }
       }
       if (landed) {
+        const armorCol = pickDisruptiveArmorColor(fo.x, fo.y, oR, spec.colorCount, orbs);
         orbs.push({
           x: fo.x,
           y: fo.y,
           vx: fo.vx * 0.1,
           vy: fo.vy * 0.1,
-          col: fo.col,
+          col: armorCol,
+          skySettleTimer: 1.25,
           jackpot: false,
           lightning: false,
           stone: false,
@@ -2226,230 +3429,380 @@ function frame(now) {
         });
         sfx.playBounce();
         fallingOrbs.splice(i, 1);
-        resolveT = Math.max(resolveT, 0.14);
       }
     }
 
-    // Active Shot Physics (3 sub-steps per frame for crisp Scoop cradle carry & angled V-Wing bounces!)
-    if (shot) {
-      shot.age += dt;
-      const subSteps = 3;
-      const sdt = dt / subSteps;
+    // Active Shot Physics (handles Pipe Warps, Spiral Teleports, Scoop Catch-Drop & Linked Contraptions!)
+    if (shot && !shot.caughtByWard) {
+      if (shot.ignoreGuardsTimer > 0) shot.ignoreGuardsTimer = Math.max(0, shot.ignoreGuardsTimer - dt);
+      if (shot.pipeCooldown > 0) shot.pipeCooldown = Math.max(0, shot.pipeCooldown - dt);
+      if (shot.spiralCooldown > 0) shot.spiralCooldown = Math.max(0, shot.spiralCooldown - dt);
 
-      for (let sub = 0; sub < subSteps && shot; sub++) {
-        if (shot.y < s.y - 52 * S) shot.leftSafeZone = true;
+      if (shot.inPipe) {
+        // Traveling through Warp Pipe Conduit!
+        const pw = shot.inPipe;
+        pw.t += dt;
+        const u = Math.min(1, pw.t / pw.dur);
+        const ctrlX = pw.pipe.side < 0 ? 18 * S : W - 18 * S;
+        const ctrlY = c.y - 10 * S;
+        shot.x = (1 - u) * (1 - u) * pw.pipe.inX + 2 * (1 - u) * u * ctrlX + u * u * pw.pipe.outX;
+        shot.y = (1 - u) * (1 - u) * pw.pipe.inY + 2 * (1 - u) * u * ctrlY + u * u * pw.pipe.outY;
+        shot.trail.push({ x: shot.x, y: shot.y });
+        if (shot.trail.length > 16) shot.trail.shift();
 
-        const dx = c.x - shot.x;
-        const dy = c.y - shot.y;
-        const d2 = Math.max(900, dx * dx + dy * dy);
-        const d = Math.sqrt(d2);
-        shot.vx += (dx / d) * (GM / d2) * sdt;
-        shot.vy += (dy / d) * (GM / d2) * sdt;
-        shot.x += shot.vx * sdt;
-        shot.y += shot.vy * sdt;
-
-        if (sub === subSteps - 1) {
-          shot.trail.push({ x: shot.x, y: shot.y });
-          if (shot.trail.length > 16) shot.trail.shift();
-        }
-
-        // 1. Side Pong Bat Bounce (Rewards Bank-Shot Skill with 1.75x Damage!)
-        const padHit = checkPaddleHit(shot.x, shot.y, oR);
-        if (padHit) {
-          shot.vx = Math.abs(shot.vx) * padHit.nx * 1.1;
-          shot.vy -= 42 * S;
-          shot.x += padHit.nx * 6;
+        if (u >= 1) {
+          const pipe = pw.pipe;
+          shot.inPipe = null;
+          shot.x = pipe.outX;
+          shot.y = pipe.outY;
+          const outA = pipe.lockedTimer > 0 ? Math.atan2(c.y - pipe.outY, c.x - pipe.outX) : pipe.outAng;
+          shot.vx = Math.cos(outA) * 355 * S;
+          shot.vy = Math.sin(outA) * 355 * S;
+          shot.ignoreGuardsTimer = 0.34;
+          shot.pipeCooldown = 0.55;
           shot.banked = true;
           shot.guardHits = 0;
+          shot.age = 0;
           lastShotWasBanked = true;
+
+          // Linked Contraption Effect: Pipe exit supercharges Pong Bats & stuns Guards!
+          paddleSuperTimer = Math.max(paddleSuperTimer, 5.0);
+          guardStunTimer = Math.max(guardStunTimer, 2.2);
+          paddles.forEach((p) => spawnLinkPulse(pipe.outX, pipe.outY, p.x, p.y, '#6ee7b7'));
           sfx.playPaddleBank();
-          spawnBurst(shot.x, shot.y, '#38bdf8', 12, 0.85);
-          spawnPopup(shot.x - padHit.nx * 36, shot.y, '🏓 BANK SHOT!', '#85f2ff', true);
+          spawnBurst(pipe.outX, pipe.outY, '#6ee7b7', 16, 1.05);
+          spawnPopup(pipe.outX, pipe.outY - 14 * S, '🎺 PIPE POP-OUT!', '#6ee7b7', true);
         }
+      } else if (shot.inSpiral) {
+        // Swirling through Spiral Vortex Portal!
+        const sw = shot.inSpiral;
+        sw.t += dt;
+        const u = Math.min(1, sw.t / sw.dur);
+        const sp = sw.sp;
+        shot.x = (1 - u) * sp.inX + u * sp.outX;
+        shot.y = (1 - u) * sp.inY + u * sp.outY - Math.sin(u * Math.PI) * 65 * S;
+        shot.trail.push({ x: shot.x, y: shot.y });
+        if (shot.trail.length > 16) shot.trail.shift();
 
-        // 2. Floating Mid-Field Deflector Bounce
-        const fdHit = checkFloatDeflectorHit(shot.x, shot.y, oR);
-        if (fdHit) {
-          const dot = shot.vx * fdHit.nx + shot.vy * fdHit.ny;
-          if (dot < 0) {
-            shot.vx -= 1.9 * dot * fdHit.nx;
-            shot.vy -= 1.9 * dot * fdHit.ny;
+        if (u >= 1) {
+          shot.inSpiral = null;
+          shot.x = sp.outX;
+          shot.y = sp.outY;
+          const outA = Math.atan2(c.y - sp.outY, c.x - sp.outX);
+          shot.vx = Math.cos(outA) * 360 * S;
+          shot.vy = Math.sin(outA) * 360 * S;
+          shot.ignoreGuardsTimer = 0.34;
+          shot.spiralCooldown = 0.55;
+          shot.banked = true;
+          shot.guardHits = 0;
+          shot.age = 0;
+          lastShotWasBanked = true;
+
+          // Linked Contraption Effect: Spiral reverses Guard spin & magnetizes Scoops!
+          guardReverseSign *= -1;
+          scoopMagnetTimer = Math.max(scoopMagnetTimer, 5.0);
+          spawnLinkPulse(sp.outX, sp.outY, c.x, c.y, '#f0abfc');
+          sfx.playPaddleBank();
+          spawnBurst(sp.outX, sp.outY, '#f0abfc', 18, 1.1);
+          spawnPopup(sp.outX, sp.outY - 14 * S, '🌀 SPIRAL + GUARDS FLIPPED!', '#f0abfc', true);
+        }
+      } else {
+        shot.age += dt;
+        const subSteps = 3;
+        const sdt = dt / subSteps;
+
+        for (let sub = 0; sub < subSteps && shot && !shot.caughtByWard && !shot.inPipe && !shot.inSpiral; sub++) {
+          if (shot.y < s.y - 52 * S) shot.leftSafeZone = true;
+
+          const dx = c.x - shot.x;
+          const dy = c.y - shot.y;
+          const d2 = Math.max(900, dx * dx + dy * dy);
+          const d = Math.sqrt(d2);
+          shot.vx += (dx / d) * (GM / d2) * sdt;
+          shot.vy += (dy / d) * (GM / d2) * sdt;
+          shot.x += shot.vx * sdt;
+          shot.y += shot.vy * sdt;
+
+          if (sub === subSteps - 1) {
+            shot.trail.push({ x: shot.x, y: shot.y });
+            if (shot.trail.length > 16) shot.trail.shift();
           }
-          shot.x += fdHit.nx * 4;
-          shot.y += fdHit.ny * 4;
-          sfx.playBounce();
-          spawnBurst(shot.x, shot.y, '#ffe066', 8, 0.7);
-        }
 
-        // 3. Shaped Guard Arm Deflection & Rotating Scoop Catch-and-Tip Physics!
-        if (!shot.phase) {
-          const wn = checkWardHit(shot.x, shot.y, oR);
-          if (wn) {
-            // Push cleanly out of guard tube surface
-            shot.x += wn.nx * (wn.pen + 0.6);
-            shot.y += wn.ny * (wn.pen + 0.6);
-
-            const relVx = shot.vx - wn.wallVx;
-            const relVy = shot.vy - wn.wallVy;
-            const relDot = relVx * wn.nx + relVy * wn.ny;
-
-            if (wn.isScoopCradle) {
-              // Cushioned Catcher Scoop! Absorbs bounce & carries the ball around the orbit until it tips inward!
-              if (relDot < 0) {
-                const rest = 0.28;
-                shot.vx = wn.wallVx + (relVx - (1 + rest) * relDot * wn.nx) * 0.92;
-                shot.vy = wn.wallVy + (relVy - (1 + rest) * relDot * wn.ny) * 0.92;
-              }
-              shot.guardHits = 0;
-              shot.banked = true;
-              lastShotWasBanked = true;
-              if (!shot.scooped) {
-                shot.scooped = true;
-                sfx.playPaddleBank();
-                spawnBurst(shot.x, shot.y, '#fde047', 12, 0.85);
-                spawnPopup(shot.x, shot.y - 12, '🥄 SCOOP CATCH!', '#fde047', true);
-              }
-            } else {
-              if (relDot < 0) {
-                const rest = wn.shape === 'chevron' || wn.shape === 'sawtooth' ? 0.92 : 0.88;
-                shot.vx = wn.wallVx + relVx - (1 + rest) * relDot * wn.nx;
-                shot.vy = wn.wallVy + relVy - (1 + rest) * relDot * wn.ny;
-                sfx.playBounce();
-                spawnBurst(shot.x, shot.y, wn.iron ? '#cbd5e1' : WORLDS[worldIdx].bumperHi, 7, 0.65);
-              }
-              if (!shot.scooped) shot.guardHits++;
-            }
-          }
-        }
-
-        // 4. Deflected-Back Penalty (bounced off Guard & knocked back below danger line!)
-        if (shot.leftSafeZone && shot.guardHits > 0 && !shot.scooped && shot.y > s.y - 26 * S && shot.vy > 20) {
-          phaseActive = false;
-          shot = null;
-          loseHeart('Deflected Back by Guard!');
-          resolveT = 0.05;
-          break;
-        }
-
-        // 5. Check Direct Core Weak-Spot Hit OR Ball Stack Impact!
-        const hitBareCore = d <= cR + oR + 2;
-        let hitOrb = false;
-        let hitCol = shot.col;
-        let snipedJackpot = false;
-        let snipedLightning = null;
-
-        if (!hitBareCore) {
-          for (let k = 0; k < orbs.length; k++) {
-            const o = orbs[k];
-            if (Math.hypot(o.x - shot.x, o.y - shot.y) <= oR * 2.02) {
-              if (o.jackpot) {
-                snipedJackpot = true;
-                orbs.splice(k, 1);
-                hitOrb = true;
-                break;
-              }
-              if (o.lightning) {
-                snipedLightning = o.col;
-                orbs.splice(k, 1);
-                hitOrb = true;
-                break;
-              }
-
-              // Super Dragon Launcher OR Rainbow Ball hitting Stone Blocker!
-              if (shot.wild && o.stone) {
-                sfx.playSmashThrough();
-                spawnBurst(o.x, o.y, '#ffb3ff', 16, 1.15);
-                orbs.splice(k, 1);
-                break;
-              }
-
-              if (shot.smashesLeft > 0 && (o.stone || (o.col !== shot.col && !shot.wild))) {
-                shot.smashesLeft--;
-                sfx.playSmashThrough();
-                spawnBurst(o.x, o.y, o.stone ? '#94a3b8' : BALL_STYLES[o.col % BALL_STYLES.length].hi, 16, 1.15);
-                spawnPopup(o.x, o.y - 10, '🐉 LAYER SMASH!', '#ffb703');
-                orbs.splice(k, 1);
-                shot.vx *= 0.82;
-                shot.vy *= 0.82;
-                break;
-              }
-
-              hitOrb = true;
-              o.vx += shot.vx * 0.22;
-              o.vy += shot.vy * 0.22;
-              o.jelly = 0.75;
-              if (shot.wild || o.nova) hitCol = o.col >= 0 ? o.col : shot.col;
+          // 1. Warp Pipe Intake Check
+          if (!shot.pipeCooldown || shot.pipeCooldown <= 0) {
+            const pipe = checkWarpPipeHit(shot.x, shot.y, oR);
+            if (pipe) {
+              pipe.pulse = 1.0;
+              shot.inPipe = { pipe, t: 0, dur: 0.22 };
+              sfx.playWarp();
+              spawnBurst(pipe.inX, pipe.inY, '#6ee7b7', 14, 0.9);
+              spawnPopup(pipe.inX, pipe.inY - 16 * S, '🎺 WARP IN!', '#6ee7b7', true);
               break;
             }
           }
-        }
 
-        if (hitBareCore) {
-          phaseActive = false;
-          shotHitCoreDirect = true;
-          streak++;
-          const trickMul = shot.scooped ? 1.75 : shot.banked ? 1.65 : 1;
-          const wildMul = shot.wild ? 1.35 : 1;
-          const critDmg = Math.round(34 * (shot.powerMul || 1) * trickMul * wildMul * (streak >= 3 ? 1.35 : 1));
-          bossHp = Math.max(0, bossHp - critDmg);
-          score += critDmg * 60;
-          if (!shot.isDragonShot) addDragonFury(2);
-
-          threeLayer.triggerBossHit();
-          sfx.playExplosion();
-          hitStop = 0.06;
-          shake = 14;
-          triggerFlash('#ffe066', 0.35);
-          spawnBurst(shot.x, shot.y, '#ffd84d', 26, 1.3);
-          spawnRing(c.x, c.y, '#ffd84d', 95 * S);
-          spawnPopup(
-            c.x,
-            c.y - 24,
-            shot.scooped ? `🥄 SCOOP CORE CRIT! -${critDmg} HP!` : `🎯 DIRECT CORE CRIT! -${critDmg} HP!`,
-            '#ffe066',
-            true
-          );
-
-          shot = null;
-          syncHud();
-          resolveT = 0.08;
-          break;
-        } else if (hitOrb) {
-          phaseActive = false;
-          const sx = shot.x;
-          const sy = shot.y;
-          orbs.push({
-            x: sx,
-            y: sy,
-            vx: shot.vx * 0.12,
-            vy: shot.vy * 0.12,
-            col: hitCol,
-            wild: shot.wild,
-            freshWild: Boolean(shot.wild),
-            stone: false,
-            nova: false,
-            hp: 1,
-            jelly: 1.0
-          });
-          shot = null;
-          if (snipedJackpot) {
-            shotScoredMatch = true;
-            streak++;
-            triggerJackpotSpectacle(sx, sy);
+          // 2. Spiral Vortex Intake Check
+          if (!shot.spiralCooldown || shot.spiralCooldown <= 0) {
+            const sp = checkSpiralHit(shot.x, shot.y, oR);
+            if (sp) {
+              sp.pulse = 1.0;
+              shot.inSpiral = { sp, t: 0, dur: 0.24 };
+              sfx.playWarp();
+              spawnBurst(sp.inX, sp.inY, '#f0abfc', 14, 0.95);
+              spawnPopup(sp.inX, sp.inY - 16 * S, '🌀 SPIRAL WARP!', '#f0abfc', true);
+              break;
+            }
           }
-          if (snipedLightning !== null) {
-            shotScoredMatch = true;
-            streak++;
-            triggerLightningWipe(sx, sy, snipedLightning);
+
+          // 3. Side Pong Bat Bounce + Linked Shield/Guard Trigger!
+          const padHit = checkPaddleHit(shot.x, shot.y, oR);
+          if (padHit) {
+            const b = computePaddleBounce(shot.y, shot.vx, shot.vy, padHit.paddle, padHit.padY);
+            shot.vx = b.vx;
+            shot.vy = b.vy;
+            shot.x = padHit.paddle.x + padHit.nx * (padHit.paddle.w / 2 + oR + 3);
+            shot.banked = true;
+            shot.guardHits = 0;
+            lastShotWasBanked = true;
+
+            // Linked Contraption Effect: Pong Bat cracks open Iron Shield & magnetizes Scoops!
+            const hadIron = wards.some((w) => w.iron);
+            shieldOpenTimer = Math.max(shieldOpenTimer, 4.8);
+            guardStunTimer = Math.max(guardStunTimer, 2.6);
+            scoopMagnetTimer = Math.max(scoopMagnetTimer, 4.5);
+            spawnLinkPulse(shot.x, shot.y, c.x, c.y + 34 * S, '#38bdf8');
+
+            sfx.playPaddleBank();
+            spawnBurst(shot.x, shot.y, '#38bdf8', 14, 0.9);
+            spawnPopup(
+              shot.x - padHit.nx * 46 * S,
+              shot.y - 8 * S,
+              hadIron ? '🏓 BANK + 🔗 SHIELD OPEN!' : '🏓 BANK + 🔗 GUARD STUN!',
+              '#85f2ff',
+              true
+            );
           }
-          syncHud();
-          resolveT = 0.08;
-          break;
-        } else if (shot.age > 5.4 || shot.x < -75 || shot.x > W + 75 || shot.y < -105 || shot.y > H + 75) {
-          phaseActive = false;
-          shot = null;
-          resolveT = 0.04;
-          break;
+
+          // 4. Linked Gear Switch Bumper Bounce
+          const fdHit = checkFloatDeflectorHit(shot.x, shot.y, oR);
+          if (fdHit) {
+            const dot = shot.vx * fdHit.nx + shot.vy * fdHit.ny;
+            if (dot < 0) {
+              shot.vx -= 1.9 * dot * fdHit.nx;
+              shot.vy -= 1.9 * dot * fdHit.ny;
+            }
+            shot.x += fdHit.nx * 4;
+            shot.y += fdHit.ny * 4;
+            shot.banked = true;
+            shot.guardHits = 0;
+            lastShotWasBanked = true;
+            fdHit.fd.hitAnim = 1.0;
+
+            // Linked Contraption Effect: Locks Warp Pipe onto Core & magnetizes Scoops!
+            guardStunTimer = Math.max(guardStunTimer, 3.2);
+            scoopMagnetTimer = Math.max(scoopMagnetTimer, 5.0);
+            if (warpPipes.length > 0) {
+              warpPipes.forEach((wp) => {
+                wp.lockedTimer = 5.5;
+                spawnLinkPulse(fdHit.fd.x, fdHit.fd.y, wp.outX, wp.outY, '#fde047');
+              });
+              spawnPopup(fdHit.fd.x, fdHit.fd.y - 16 * S, '⚙️ LINK: PIPE LOCKED ON CORE!', '#fde047', true);
+            } else {
+              spawnLinkPulse(fdHit.fd.x, fdHit.fd.y, c.x, c.y + 30 * S, '#fde047');
+              spawnPopup(fdHit.fd.x, fdHit.fd.y - 16 * S, '⚙️ LINK: GUARDS STUNNED!', '#fde047', true);
+            }
+            sfx.playPaddleBank();
+            spawnBurst(shot.x, shot.y, '#ffe066', 12, 0.8);
+          }
+
+          // 5. Shaped Guard Arm Deflection & True Scoop Catch-and-Carry!
+          if (!shot.phase && (!shot.ignoreGuardsTimer || shot.ignoreGuardsTimer <= 0)) {
+            const wn = checkWardHit(shot.x, shot.y, oR);
+            if (wn) {
+              if (wn.isScoopCradle && wn.ward) {
+                // SNAP CATCH inside Catcher Scoop Cup!
+                wn.ward.carryingShot = true;
+                shot.caughtByWard = wn.ward;
+                shot.carryTravel = 0;
+                shot.scooped = true;
+                shot.banked = true;
+                shot.guardHits = 0;
+                shot.vx = 0;
+                shot.vy = 0;
+                lastShotWasBanked = true;
+
+                // Linked Effect: Scoop catch parts other guards briefly!
+                guardStunTimer = Math.max(guardStunTimer, 2.5);
+                sfx.playCatch();
+                spawnBurst(wn.cx, wn.cy, '#fde047', 16, 0.95);
+                spawnPopup(wn.cx, wn.cy - 16 * S, '🥄 CAUGHT! RIDING TO TOP!', '#fde047', true);
+                break;
+              } else {
+                shot.x += wn.nx * (wn.pen + 0.6);
+                shot.y += wn.ny * (wn.pen + 0.6);
+
+                const relVx = shot.vx - wn.wallVx;
+                const relVy = shot.vy - wn.wallVy;
+                const relDot = relVx * wn.nx + relVy * wn.ny;
+                if (relDot < 0) {
+                  const isAngledBumper = wn.shape === 'chevron' || wn.shape === 'sawtooth';
+                  const rest = isAngledBumper ? 0.92 : 0.88;
+                  shot.vx = wn.wallVx + relVx - (1 + rest) * relDot * wn.nx;
+                  shot.vy = wn.wallVy + relVy - (1 + rest) * relDot * wn.ny;
+                  sfx.playBounce();
+                  spawnBurst(shot.x, shot.y, wn.iron ? '#cbd5e1' : WORLDS[worldIdx].bumperHi, 7, 0.65);
+
+                  // Linked Effect: Angled V-Wing / Sawtooth ricochet supercharges Side Pong Bats!
+                  if (isAngledBumper && paddles.length > 0) {
+                    paddleSuperTimer = Math.max(paddleSuperTimer, 5.0);
+                    paddles.forEach((p) => spawnLinkPulse(shot.x, shot.y, p.x, p.y, '#38bdf8'));
+                  }
+                }
+                if (!shot.scooped) shot.guardHits++;
+              }
+            }
+          }
+
+          // 6. Deflected-Back Penalty (bounced off Guard & knocked back below danger line!)
+          if (shot.leftSafeZone && shot.guardHits > 0 && !shot.scooped && shot.y > s.y - 26 * S && shot.vy > 20) {
+            phaseActive = false;
+            shot = null;
+            loseHeart('Deflected Back by Guard!');
+            resolveT = 0.05;
+            break;
+          }
+
+          // 7. Check Direct Core Weak-Spot Hit OR Ball Stack Impact!
+          const hitBareCore = d <= cR + oR + 2;
+          let hitOrb = false;
+          let hitCol = shot.col;
+          let snipedJackpot = false;
+          let snipedLightning = null;
+
+          if (!hitBareCore) {
+            for (let k = 0; k < orbs.length; k++) {
+              const o = orbs[k];
+              if (Math.hypot(o.x - shot.x, o.y - shot.y) <= oR * 2.02) {
+                if (o.jackpot) {
+                  snipedJackpot = true;
+                  orbs.splice(k, 1);
+                  hitOrb = true;
+                  break;
+                }
+                if (o.lightning) {
+                  snipedLightning = o.col;
+                  orbs.splice(k, 1);
+                  hitOrb = true;
+                  break;
+                }
+
+                if (shot.wild && o.stone) {
+                  sfx.playSmashThrough();
+                  spawnBurst(o.x, o.y, '#ffb3ff', 16, 1.15);
+                  orbs.splice(k, 1);
+                  break;
+                }
+
+                if (shot.smashesLeft > 0 && (o.stone || (o.col !== shot.col && !shot.wild))) {
+                  shot.smashesLeft--;
+                  sfx.playSmashThrough();
+                  spawnBurst(o.x, o.y, o.stone ? '#94a3b8' : BALL_STYLES[o.col % BALL_STYLES.length].hi, 16, 1.15);
+                  spawnPopup(o.x, o.y - 10, '🐉 LAYER SMASH!', '#ffb703');
+                  orbs.splice(k, 1);
+                  shot.vx *= 0.82;
+                  shot.vy *= 0.82;
+                  break;
+                }
+
+                hitOrb = true;
+                o.vx += shot.vx * 0.22;
+                o.vy += shot.vy * 0.22;
+                o.jelly = 0.75;
+                if (shot.wild || o.nova) hitCol = o.col >= 0 ? o.col : shot.col;
+                break;
+              }
+            }
+          }
+
+          if (hitBareCore) {
+            phaseActive = false;
+            shotHitCoreDirect = true;
+            playerMatchWindow = 1.65;
+            streak++;
+            const trickMul = shot.toppleDrop ? 1.85 : shot.scooped ? 1.75 : shot.banked ? 1.65 : 1;
+            const wildMul = shot.wild ? 1.35 : 1;
+            const critDmg = Math.round(34 * (shot.powerMul || 1) * trickMul * wildMul * (streak >= 3 ? 1.35 : 1));
+            bossHp = Math.max(0, bossHp - critDmg);
+            score += critDmg * 60;
+            if (!shot.isDragonShot) addDragonFury(2);
+
+            if (shot.toppleDrop) triggerToppleShockwave(shot.x, shot.y);
+            threeLayer.triggerBossHit();
+            sfx.playExplosion();
+            hitStop = 0.06;
+            shake = 14;
+            triggerFlash('#ffe066', 0.35);
+            spawnBurst(shot.x, shot.y, '#ffd84d', 26, 1.3);
+            spawnRing(c.x, c.y, '#ffd84d', 95 * S);
+            spawnPopup(
+              c.x,
+              c.y - 24,
+              shot.toppleDrop
+                ? `🥄 TOPPLE CORE CRIT! -${critDmg} HP!`
+                : shot.banked
+                  ? `⚡ TRICK CORE CRIT! -${critDmg} HP!`
+                  : `🎯 DIRECT CORE CRIT! -${critDmg} HP!`,
+              '#ffe066',
+              true
+            );
+
+            shot = null;
+            syncHud();
+            resolveT = 0.08;
+            break;
+          } else if (hitOrb) {
+            phaseActive = false;
+            playerMatchWindow = 1.65;
+            const sx = shot.x;
+            const sy = shot.y;
+            const wasTopple = Boolean(shot.toppleDrop);
+            orbs.push({
+              x: sx,
+              y: sy,
+              vx: shot.vx * 0.12,
+              vy: shot.vy * 0.12,
+              col: hitCol,
+              wild: shot.wild,
+              freshWild: Boolean(shot.wild),
+              stone: false,
+              nova: false,
+              hp: 1,
+              jelly: 1.0
+            });
+            shot = null;
+            if (wasTopple) {
+              triggerToppleShockwave(sx, sy);
+              spawnPopup(sx, sy - 16 * S, '💥 TOPPLE SLAM!', '#fde047', true);
+            }
+            if (snipedJackpot) {
+              shotScoredMatch = true;
+              streak++;
+              triggerJackpotSpectacle(sx, sy);
+            }
+            if (snipedLightning !== null) {
+              shotScoredMatch = true;
+              streak++;
+              triggerLightningWipe(sx, sy, snipedLightning);
+            }
+            syncHud();
+            resolveT = 0.08;
+            break;
+          } else if (shot.age > 5.4 || shot.x < -75 || shot.x > W + 75 || shot.y < -105 || shot.y > H + 75) {
+            phaseActive = false;
+            shot = null;
+            resolveT = 0.04;
+            break;
+          }
         }
       }
     }
@@ -2506,14 +3859,39 @@ function frame(now) {
       }
     }
 
+    // Keep newly landed Sky-Drop armor balls disruptive as they settle into valleys so they NEVER form 3-matches!
+    for (const o of orbs) {
+      if (o.skySettleTimer > 0) {
+        o.skySettleTimer = Math.max(0, o.skySettleTimer - dt);
+        let sameNeighbors = 0;
+        for (const other of orbs) {
+          if (other === o || other.stone || other.jackpot || other.lightning || other.col !== o.col) continue;
+          if (Math.hypot(other.x - o.x, other.y - o.y) <= oR * 2.45) {
+            sameNeighbors++;
+            for (const third of orbs) {
+              if (third === o || third === other || third.col !== o.col) continue;
+              if (Math.hypot(third.x - other.x, third.y - other.y) <= oR * 2.45) {
+                sameNeighbors += 2;
+              }
+            }
+          }
+        }
+        if (sameNeighbors >= 2) {
+          o.col = pickDisruptiveArmorColor(o.x, o.y, oR, spec.colorCount, orbs, o);
+        }
+      }
+    }
+
+    if (playerMatchWindow > 0) {
+      playerMatchWindow = Math.max(turnPendingEnd ? 0.25 : 0, playerMatchWindow - dt);
+    }
+
     if (resolveT > 0) {
       resolveT -= dt;
       if (resolveT <= 0) resolveMatches();
     }
 
-    // 1. Continuous Valley-Slide Match Detector:
-    // Whenever 3+ same-color balls slowly roll or slide together into contact, pop them right away!
-    if (hasFiredThisStage && !won && !lost && resolveT <= 0) {
+    if (hasFiredThisStage && playerMatchWindow > 0 && !won && !lost && resolveT <= 0) {
       slideCheckTimer -= dt;
       if (slideCheckTimer <= 0) {
         slideCheckTimer = 0.13;
@@ -2521,8 +3899,6 @@ function frame(now) {
       }
     }
 
-    // 2. Turn-End Settle Handler:
-    // Waits until shot impacts + delayed valley slides finish before ticking sky-drop counter
     if (turnPendingEnd && !shot && resolveT <= 0 && !won && !lost) {
       turnSettleTimer -= dt;
       if (turnSettleTimer <= 0) {
@@ -2533,8 +3909,6 @@ function frame(now) {
       }
     }
 
-    // 3. Bulletproof 0-Moves Watchdog:
-    // Guarantees Out-of-Moves modal always triggers cleanly once shots, slides & cascades finish!
     if (moves <= 0 && !shot && fallingOrbs.length === 0 && !turnPendingEnd && resolveT <= 0 && !won && !lost) {
       zeroMovesTimer += dt;
       if (zeroMovesTimer >= 0.85) {
@@ -2577,8 +3951,10 @@ function frame(now) {
   const world = WORLDS[worldIdx];
 
   let aimAngle = 0;
-  if (dragging && !shot && !won && !lost) {
+  let aimPreview = null;
+  if (dragging && !aimCancelled && !shot && !won && !lost && !menuOpen && !tutorialModalOpen) {
     aimAngle = Math.atan2(aimVel.x, -aimVel.y) * 0.58;
+    aimPreview = computeAimPreview(c, s, cR, oR, GM, launcher, elapsed);
   }
 
   threeLayer.render({
@@ -2631,24 +4007,55 @@ function frame(now) {
     ctx.setLineDash([]);
   }
 
-  // Glowing Golden Weak-Spot Ring around 3D Boss Core (signals direct Core Crits!)
+  // Glowing Golden Weak-Spot Ring around 3D Boss Core
   if (!won) {
-    ctx.strokeStyle = 'rgba(255, 214, 70, 0.72)';
+    ctx.strokeStyle = 'rgba(255, 214, 70, 0.75)';
     ctx.lineWidth = 3.2 * S;
     ctx.beginPath();
     ctx.arc(c.x, c.y, cR, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  drawPongPaddlesAndFloatPegs();
+  drawLinkedContraptions(
+    c,
+    now,
+    aimPreview?.lockedPaddle || null,
+    aimPreview?.activePipe || null,
+    aimPreview?.activeSpiral || null
+  );
 
-  // Cartoon-3D Beveled Expanding Guard Bumpers (Arcs, V-Wings, Catcher Scoops & Sawtooth Bumpers!)
+  // Top 12-o'clock Drop Chute Indicator whenever a Catcher Scoop is on the board!
+  const scoopWards = wards.filter((w) => w.shape === 'scoop');
+  if (!won && scoopWards.length > 0) {
+    const topDropR = Math.max(...scoopWards.map((w) => w.curR));
+    const dropActive = scoopWards.some((w) => w.carryingShot) || aimPreview?.previewScooped;
+    ctx.save();
+    ctx.strokeStyle = dropActive ? '#fde047' : 'rgba(253, 224, 71, 0.48)';
+    ctx.lineWidth = dropActive ? 2.4 * S : 1.5 * S;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(c.x, c.y - topDropR, 11 * S, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.font = `900 ${Math.round(8.5 * S)}px 'Fredoka', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#07142e';
+    ctx.strokeText('⬇ TOP DROP', c.x, c.y - topDropR - 14 * S);
+    ctx.fillStyle = dropActive ? '#fde047' : 'rgba(254, 240, 138, 0.78)';
+    ctx.fillText('⬇ TOP DROP', c.x, c.y - topDropR - 14 * S);
+    ctx.restore();
+  }
+
+  // Cartoon-3D Beveled Expanding Guard Bumpers & Outward Catcher Scoop Cups!
   if (!won) {
     wards.forEach((w) => {
+      const effR = w.curR + (guardStunTimer > 0 && !w.iron ? 8 * S : 0);
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
       ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.arc(c.x, c.y, w.curR, 0, Math.PI * 2);
+      ctx.arc(c.x, c.y, effR, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.save();
@@ -2656,36 +4063,93 @@ function frame(now) {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      if (!w.shape || w.shape === 'arc') {
-        ctx.strokeStyle = w.iron ? '#0f172a' : world.bumperStroke;
-        ctx.lineWidth = 11.5 * S;
+      if (w.shape === 'scoop') {
+        const sc = getScoopCenterAt(w, c);
+        const isMag = scoopMagnetTimer > 0;
+        const isLit = w.carryingShot || aimPreview?.scoopArcWard === w || isMag;
+
+        ctx.save();
+        ctx.translate(sc.x, sc.y);
+        // Open mouth faces radially outward (sc.ang); tips inward (+PI) right at 12-o'clock release!
+        ctx.rotate(sc.ang + (w.tipAnim || 0) * Math.PI * 0.85);
+
+        // Pulsing Catch Zone Pocket
+        ctx.fillStyle = isLit ? 'rgba(253, 224, 71, 0.36)' : 'rgba(16, 185, 129, 0.22)';
         ctx.beginPath();
-        ctx.arc(c.x, c.y, w.curR, w.a - w.arc, w.a + w.arc);
+        ctx.arc(0, 0, sc.r * 0.92, Math.PI * 0.36, Math.PI * 1.64);
+        ctx.fill();
+
+        // Outer U-Cup Rim (open on +X outward side, closed cradle on -X inner/side walls!)
+        ctx.strokeStyle = '#064e3b';
+        ctx.lineWidth = 10.5 * S;
+        ctx.beginPath();
+        ctx.arc(0, 0, sc.r * 0.85, Math.PI * 0.36, Math.PI * 1.64);
         ctx.stroke();
 
-        ctx.strokeStyle = w.iron ? '#64748b' : world.bumperMid;
-        ctx.lineWidth = 7.2 * S;
+        ctx.strokeStyle = isMag ? '#38bdf8' : '#10b981';
+        ctx.lineWidth = 6.6 * S;
         ctx.stroke();
 
-        ctx.strokeStyle = w.iron ? '#e2e8f0' : world.bumperHi;
-        ctx.lineWidth = 2.5 * S;
+        ctx.strokeStyle = isLit ? '#ffffff' : '#fde047';
+        ctx.lineWidth = 2.4 * S;
         ctx.stroke();
+
+        // Outward Lip Guides (shows exact open mouth entrance!)
+        [Math.PI * 0.36, Math.PI * 1.64].forEach((lipA) => {
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(Math.cos(lipA) * sc.r * 0.85, Math.sin(lipA) * sc.r * 0.85, 3.6 * S, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+
+        if (!w.carryingShot && Math.sin(w.a) > -0.25) {
+          ctx.font = `900 ${Math.round(8.5 * S)}px 'Fredoka', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#022c22';
+          const lbl = isMag ? '🧲 CATCH' : '🥄 CATCH';
+          ctx.strokeText(lbl, sc.x, sc.y + sc.r + 7 * S);
+          ctx.fillStyle = '#fde047';
+          ctx.fillText(lbl, sc.x, sc.y + sc.r + 7 * S);
+        }
+      } else if (!w.shape || w.shape === 'arc') {
+        const drawArcSeg = (a1, a2) => {
+          ctx.strokeStyle = w.iron ? '#0f172a' : world.bumperStroke;
+          ctx.lineWidth = 11.5 * S;
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, effR, a1, a2);
+          ctx.stroke();
+
+          ctx.strokeStyle = w.iron ? '#64748b' : guardStunTimer > 0 ? '#38bdf8' : world.bumperMid;
+          ctx.lineWidth = 7.2 * S;
+          ctx.stroke();
+
+          ctx.strokeStyle = w.iron ? '#e2e8f0' : world.bumperHi;
+          ctx.lineWidth = 2.5 * S;
+          ctx.stroke();
+        };
+
+        if (w.iron && shieldOpenTimer > 0) {
+          // Parted Iron Shield Gate (opened via Linked Pong Bat!)
+          const gap = w.arc * 0.44;
+          drawArcSeg(w.a - w.arc, w.a - gap);
+          drawArcSeg(w.a + gap, w.a + w.arc);
+
+          ctx.font = `900 ${Math.round(8.5 * S)}px 'Fredoka', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#07142e';
+          ctx.strokeText('🔗 GATE OPEN!', c.x, c.y + effR + 13 * S);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillText('🔗 GATE OPEN!', c.x, c.y + effR + 13 * S);
+        } else {
+          drawArcSeg(w.a - w.arc, w.a + w.arc);
+        }
       } else {
-        const pts = getWardPolyline(w, c);
+        const pts = getWardPolylineAt(w, c);
         if (pts && pts.length >= 2) {
-          const isScoop = w.shape === 'scoop';
           const isChevron = w.shape === 'chevron';
-
-          // Soft golden catch-zone glow inside Catcher Scoops so players spot the pocket immediately!
-          if (isScoop) {
-            ctx.fillStyle = 'rgba(253, 224, 71, 0.17)';
-            ctx.beginPath();
-            ctx.moveTo(pts[0].x, pts[0].y);
-            for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
-            ctx.closePath();
-            ctx.fill();
-          }
-
           const tracePoly = () => {
             ctx.beginPath();
             ctx.moveTo(pts[0].x, pts[0].y);
@@ -2693,22 +4157,21 @@ function frame(now) {
             ctx.stroke();
           };
 
-          ctx.strokeStyle = isScoop ? '#064e3b' : isChevron ? '#1e1b4b' : world.bumperStroke;
+          ctx.strokeStyle = isChevron ? '#1e1b4b' : world.bumperStroke;
           ctx.lineWidth = 12 * S;
           tracePoly();
 
-          ctx.strokeStyle = isScoop ? '#10b981' : isChevron ? '#38bdf8' : world.bumperMid;
+          ctx.strokeStyle = isChevron ? '#38bdf8' : world.bumperMid;
           ctx.lineWidth = 7.6 * S;
           tracePoly();
 
-          ctx.strokeStyle = isScoop ? '#fef08a' : isChevron ? '#e0f2fe' : world.bumperHi;
+          ctx.strokeStyle = isChevron ? '#e0f2fe' : world.bumperHi;
           ctx.lineWidth = 2.6 * S;
           tracePoly();
 
-          // Cartoon-3D corner rivets on V-Wings, Scoops & Sawtooth Bumpers
           pts.forEach((pt, idx) => {
             if (idx === 0 || idx === pts.length - 1) return;
-            ctx.fillStyle = isScoop ? '#fde047' : '#ffffff';
+            ctx.fillStyle = '#ffffff';
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, 2.8 * S, 0, Math.PI * 2);
             ctx.fill();
@@ -2727,121 +4190,195 @@ function frame(now) {
     drawCartoon3DBall(fo.x, fo.y, oR, fo, now, 0.94, 1.06, 0);
   }
 
-  // Curved Orbital Trajectory Dots (with V-Wing Ricochet & Golden Scoop Catch Previews!)
+  // Curved Orbital Trajectory Dots + Target-Lock Bullseye + Bat Timing Assist!
   let pullX = s.x;
   let pullY = s.y;
-  if (dragging && !shot && !won && !lost) {
+  if (aimPreview) {
     pullX = s.x - (aimVel.x / (launcher.speed * S)) * 0.36;
     pullY = s.y - (aimVel.y / (launcher.speed * S)) * 0.36;
-
-    let px = s.x;
-    let py = s.y;
-    let vx = aimVel.x;
-    let vy = aimVel.y;
-    let previewBanked = false;
-    let previewScooped = false;
-    let wardBounces = 0;
     const st = BALL_STYLES[curCol % BALL_STYLES.length];
 
-    for (let i = 0; i < launcher.aimSteps; i++) {
-      const dx = c.x - px;
-      const dy = c.y - py;
-      const d2 = Math.max(900, dx * dx + dy * dy);
-      const d = Math.sqrt(d2);
-      vx += (dx / d) * (GM / d2) * 0.015;
-      vy += (dy / d) * (GM / d2) * 0.015;
-      px += vx * 0.015;
-      py += vy * 0.015;
+    // If Scoop Catch predicted, draw dashed orbital carry arc up to 12 o'clock!
+    if (aimPreview.scoopArcWard) {
+      const sw = aimPreview.scoopArcWard;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+      ctx.lineWidth = 2.6 * S;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, sw.curR + 8 * S, sw.a, -Math.PI / 2, sw.spd * guardReverseSign < 0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
 
-      const pad = checkPaddleHit(px, py, oR * 0.8);
-      if (pad) {
-        vx = Math.abs(vx) * pad.nx * 1.1;
-        vy -= 42 * S;
-        px += pad.nx * 6;
-        previewBanked = true;
-      }
+    // Ghost Timing Indicator when aiming at a Pong Bat's rail before the bat arrives!
+    if (aimPreview.ghostRailWait) {
+      const gw = aimPreview.ghostRailWait;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.roundRect(gw.x - 7 * S, gw.y - 24 * S, 14 * S, 48 * S, 6);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
-      const fd = checkFloatDeflectorHit(px, py, oR * 0.8);
-      if (fd) {
-        const dot = vx * fd.nx + vy * fd.ny;
-        vx -= 1.9 * dot * fd.nx;
-        vy -= 1.9 * dot * fd.ny;
-      }
+      ctx.font = `900 ${Math.round(9.5 * S)}px 'Fredoka', sans-serif`;
+      ctx.textAlign = gw.paddle.side === -1 ? 'left' : 'right';
+      const lx = gw.x + (gw.paddle.side === -1 ? 14 * S : -14 * S);
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = '#07142e';
+      ctx.strokeText('⏳ WAIT FOR BAT...', lx, gw.y);
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillText('⏳ WAIT FOR BAT...', lx, gw.y);
+      ctx.restore();
+    }
 
-      const wn = checkWardHit(px, py, oR * 0.72);
-      let stopHere = false;
-      if (wn) {
-        if (wn.isScoopCradle) {
-          previewScooped = true;
-          stopHere = true;
-        } else if ((wn.shape === 'chevron' || wn.shape === 'sawtooth') && wardBounces < 1) {
-          // Preview angled bank ricochet off V-Wing / Sawtooth guard!
-          const dot = vx * wn.nx + vy * wn.ny;
-          if (dot < 0) {
-            vx -= 1.9 * dot * wn.nx;
-            vy -= 1.9 * dot * wn.ny;
-          }
-          px += wn.nx * (wn.pen + 2);
-          py += wn.ny * (wn.pen + 2);
-          previewBanked = true;
-          wardBounces++;
-        } else {
-          stopHere = true;
-        }
-      }
-
-      if (i % 2 === 0) {
-        const dotR = stopHere ? 5.6 * S : (4.5 - (i / launcher.aimSteps) * 2.0) * S;
-        ctx.globalAlpha = (1 - i / launcher.aimSteps) * 0.95;
-        ctx.fillStyle = previewScooped
+    aimPreview.dots.forEach((d, idx) => {
+      const dotR = d.kind === 'blocked' ? 5.6 * S : Math.max(2.3, 4.5 - d.frac * 2.0) * S;
+      ctx.globalAlpha = Math.max(0.28, (1 - d.frac * 0.72) * 0.96);
+      ctx.fillStyle =
+        d.kind === 'scoop'
           ? '#fde047'
-          : stopHere
+          : d.kind === 'blocked'
             ? '#ff3b5c'
             : wildActive
-              ? `hsl(${(i * 22 + now * 0.25) % 360}, 95%, 68%)`
-              : previewBanked
-                ? '#38bdf8'
-                : '#ffffff';
-        ctx.strokeStyle = previewScooped ? '#064e3b' : stopHere ? '#590012' : st.stroke;
-        ctx.lineWidth = 1.5;
+              ? `hsl(${(idx * 24 + now * 0.25) % 360}, 95%, 68%)`
+              : d.kind === 'locked'
+                ? '#4ade80'
+                : d.kind === 'banked'
+                  ? '#38bdf8'
+                  : '#ffffff';
+      ctx.strokeStyle =
+        d.kind === 'scoop' ? '#064e3b' : d.kind === 'blocked' ? '#590012' : d.kind === 'locked' ? '#052e16' : st.stroke;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, dotR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+
+    // Target-Lock Bullseye Reticle & Clear Impact Callout!
+    if (aimPreview.targetReticle) {
+      const tr = aimPreview.targetReticle;
+      const pulseR = (15 + Math.sin(now * 0.014) * 2.5) * S;
+      ctx.save();
+      ctx.strokeStyle = tr.color;
+      ctx.lineWidth = 2.6 * S;
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y, pulseR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (!tr.blocked) {
         ctx.beginPath();
-        ctx.arc(px, py, dotR, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(tr.x - pulseR - 4 * S, tr.y);
+        ctx.lineTo(tr.x - pulseR + 3 * S, tr.y);
+        ctx.moveTo(tr.x + pulseR - 3 * S, tr.y);
+        ctx.lineTo(tr.x + pulseR + 4 * S, tr.y);
+        ctx.moveTo(tr.x, tr.y - pulseR - 4 * S);
+        ctx.lineTo(tr.x, tr.y - pulseR + 3 * S);
+        ctx.moveTo(tr.x, tr.y + pulseR - 3 * S);
+        ctx.lineTo(tr.x, tr.y + pulseR + 4 * S);
         ctx.stroke();
       }
-      if (stopHere || d < cR + oR || orbs.some((o) => Math.hypot(o.x - px, o.y - py) < oR * 1.92)) {
-        break;
+
+      if (tr.label) {
+        const ly = Math.max(82 * S, tr.y - 22 * S);
+        const lx = Math.max(66 * S, Math.min(W - 66 * S, tr.x));
+        ctx.font = `900 ${Math.round(10.5 * S)}px 'Fredoka', sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3.6;
+        ctx.strokeStyle = 'rgba(6, 14, 34, 0.95)';
+        ctx.strokeText(tr.label, lx, ly);
+        ctx.fillStyle = tr.color;
+        ctx.fillText(tr.label, lx, ly);
       }
+      ctx.restore();
     }
-    ctx.globalAlpha = 1;
   }
 
   drawCartoonLauncher(s, aimAngle, pullX, pullY, now);
 
-  if (!won && !lost && moves > 0) {
-    ctx.fillStyle = 'rgba(8, 22, 52, 0.78)';
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.lineWidth = 1.8;
+  // Pull-Back Shot Cancel Bubble (Left of Sling) & Release-to-Cancel Callout!
+  if (dragging && !shot && !won && !lost && moves > 0) {
+    const cz = cancelZonePos();
+    ctx.save();
+    if (aimCancelled) {
+      ctx.shadowColor = '#ff4d6a';
+      ctx.shadowBlur = 14;
+    }
+    ctx.fillStyle = aimCancelled ? 'rgba(225, 29, 72, 0.92)' : 'rgba(18, 28, 56, 0.86)';
+    ctx.strokeStyle = aimCancelled ? '#ffe4e6' : 'rgba(255, 113, 133, 0.72)';
+    ctx.lineWidth = aimCancelled ? 2.6 : 1.9;
     ctx.beginPath();
-    ctx.arc(s.x + 52 * S, s.y + 10, 15 * S, 0, Math.PI * 2);
+    ctx.arc(cz.x, cz.y, (aimCancelled ? 17.5 : 15) * S, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    drawCartoon3DBall(s.x + 52 * S, s.y + 10, 9.6 * S, { col: nxtCol }, now);
+
+    ctx.font = `900 ${Math.round(12 * S)}px 'Fredoka', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('✕', cz.x, cz.y + 0.5 * S);
+
+    ctx.font = `900 ${Math.round(7.8 * S)}px 'Fredoka', sans-serif`;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#06122b';
+    ctx.strokeText('CANCEL', cz.x, cz.y + 22 * S);
+    ctx.fillStyle = aimCancelled ? '#ffe4e6' : '#fda4af';
+    ctx.fillText('CANCEL', cz.x, cz.y + 22 * S);
+
+    if (aimCancelled && dragMovedEnough) {
+      ctx.font = `900 ${Math.round(11 * S)}px 'Fredoka', sans-serif`;
+      ctx.lineWidth = 3.8;
+      ctx.strokeStyle = 'rgba(6, 14, 34, 0.95)';
+      ctx.strokeText('✕ RELEASE TO CANCEL SHOT', s.x, s.y - 40 * S);
+      ctx.fillStyle = '#fda4af';
+      ctx.fillText('✕ RELEASE TO CANCEL SHOT', s.x, s.y - 40 * S);
+    }
+    ctx.restore();
+  }
+
+  // Next-Ball Preview + Remaining Limited Swaps Tag!
+  if (!won && !lost && moves > 0) {
+    const nx = s.x + 52 * S;
+    const ny = s.y + 10;
+    ctx.fillStyle = swapsLeft > 0 ? 'rgba(8, 22, 52, 0.82)' : 'rgba(30, 35, 52, 0.65)';
+    ctx.strokeStyle = swapsLeft > 0 ? 'rgba(110, 231, 183, 0.55)' : 'rgba(255, 255, 255, 0.18)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(nx, ny, 15 * S, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    drawCartoon3DBall(nx, ny, 9.6 * S, { col: nxtCol }, now);
+
+    ctx.font = `900 ${Math.round(8.5 * S)}px 'Fredoka', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#06122b';
+    const swapTag = `⇄${swapsLeft}`;
+    ctx.strokeText(swapTag, nx, ny + 22 * S);
+    ctx.fillStyle = swapsLeft > 0 ? '#6ee7b7' : '#94a3b8';
+    ctx.fillText(swapTag, nx, ny + 22 * S);
   }
 
   if (shot) {
     const st = BALL_STYLES[shot.col % BALL_STYLES.length];
-    const isFever = streak >= 3 || shot.banked;
+    const isFever = streak >= 3 || shot.banked || shot.scooped;
     shot.trail.forEach((t, i) => {
-      ctx.fillStyle = isFever ? '#ffd166' : shot.wild ? '#fff099' : st.hi;
+      ctx.fillStyle = shot.scooped ? '#fde047' : isFever ? '#ffd166' : shot.wild ? '#fff099' : st.hi;
       ctx.globalAlpha = (i / shot.trail.length) * (isFever ? 0.58 : 0.38);
       ctx.beginPath();
       ctx.arc(t.x, t.y, oR * (i / shot.trail.length) * 0.9, 0, Math.PI * 2);
       ctx.fill();
     });
     ctx.globalAlpha = 1;
-    const flightAng = Math.atan2(shot.vy, shot.vx) + Math.PI / 2;
-    drawCartoon3DBall(shot.x, shot.y, oR, shot, now, 0.9, 1.13, flightAng);
+    const flightAng = shot.caughtByWard ? 0 : Math.atan2(shot.vy, shot.vx) + Math.PI / 2;
+    const squashX = shot.caughtByWard ? 1 : 0.9;
+    const squashY = shot.caughtByWard ? 1 : 1.13;
+    drawCartoon3DBall(shot.x, shot.y, oR, shot, now, squashX, squashY, flightAng);
   }
 
   lightningArcs.forEach((la) => {

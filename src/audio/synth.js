@@ -376,6 +376,17 @@ class SoundEngine {
     this.playTone({ freq: 880, slideTo: 1760, type: 'sine', duration: 0.15, gain: 0.09, delay: 0.02 });
   }
 
+  playCatch() {
+    this.playTone({ freq: 523.25, slideTo: 783.99, type: 'sine', duration: 0.14, gain: 0.14 });
+    this.playTone({ freq: 783.99, slideTo: 1174.66, type: 'triangle', duration: 0.16, gain: 0.11, delay: 0.05 });
+  }
+
+  playWarp() {
+    [392, 523.25, 659.25, 987.77, 1318.51].forEach((f, i) => {
+      this.playTone({ freq: f, slideTo: f * 1.25, type: 'sine', duration: 0.12, gain: 0.1, delay: i * 0.032 });
+    });
+  }
+
   playSmashThrough() {
     this.playTone({ freq: 220, slideTo: 65, type: 'sawtooth', duration: 0.16, gain: 0.16 });
     this.playTone({ freq: 1046.5, slideTo: 1567.98, type: 'triangle', duration: 0.14, gain: 0.11 });
