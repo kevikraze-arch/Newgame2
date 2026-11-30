@@ -24,3 +24,15 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Android wrapper secrets and build outputs
+android/local.properties
+android/keystore.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/captures/
+*.jks
+*.keystore
+*.aab
+*.apk
