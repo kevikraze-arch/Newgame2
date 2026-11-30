@@ -24,7 +24,7 @@ export const TUTORIAL_SLIDES = [
   {
     id: 'swaps',
     title: '5. SWAPS, CANCEL & HEARTS',
-    desc: 'You get 3 Swaps (⇄) per stage! Slide to ✕ CANCEL (or back to sling) to cancel a pulled shot. Avoid guard bounces below the red line (-1 ❤️).'
+    desc: 'You get 3 Swaps (⇄) per stage! To cancel a pulled shot, slowly slide back up until the power line shrinks & release. Avoid guard bounces below the red line (-1 ❤️).'
   }
 ];
 
