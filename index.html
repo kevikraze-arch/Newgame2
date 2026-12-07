@@ -20,6 +20,17 @@
     <link rel="stylesheet" href="./fonts/fonts.css" />
   </head>
   <body>
+    <div id="studio-intro" class="studio-intro" role="dialog" aria-label="Braw Studios">
+      <video
+        id="studio-intro-video"
+        class="studio-intro-video"
+        playsinline
+        webkit-playsinline
+        preload="auto"
+        src="./intro/braw-studios.mp4"
+      ></video>
+      <button id="studio-intro-skip" class="studio-intro-skip" type="button">Skip</button>
+    </div>
     <main id="game-shell">
       <!-- Layer 1: Illustrated Cartoon 3D World Background -->
       <div id="bg-layer" class="bg-layer"></div>
@@ -249,6 +260,57 @@
       </div>
     </main>
 
+    <script>
+      (function () {
+        var root = document.getElementById('studio-intro');
+        var video = document.getElementById('studio-intro-video');
+        if (!root || !video) return;
+        var finished = false;
+        function hideNativeSplash() {
+          try {
+            var splash = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SplashScreen;
+            if (splash && splash.hide) splash.hide();
+          } catch (e) {}
+        }
+        function finish() {
+          if (finished) return;
+          finished = true;
+          clearTimeout(failTimer);
+          clearTimeout(capTimer);
+          try { video.pause(); } catch (e) {}
+          root.classList.add('is-fading');
+          setTimeout(function () {
+            if (root.parentNode) root.parentNode.removeChild(root);
+          }, 520);
+        }
+        var failTimer = setTimeout(function () {
+          if (video.paused || video.currentTime < 0.15) finish();
+        }, 2500);
+        var capTimer = setTimeout(finish, 6500);
+        root.addEventListener('pointerdown', finish);
+        document.getElementById('studio-intro-skip').addEventListener('pointerdown', function (event) {
+          event.preventDefault();
+          finish();
+        });
+        video.addEventListener('ended', finish);
+        video.addEventListener('error', finish);
+        video.addEventListener('playing', function () {
+          clearTimeout(failTimer);
+          hideNativeSplash();
+        });
+        video.playsInline = true;
+        video.muted = false;
+        hideNativeSplash();
+        var attempt = video.play();
+        if (attempt && attempt.catch) {
+          attempt.catch(function () {
+            video.muted = true;
+            var mutedAttempt = video.play();
+            if (mutedAttempt && mutedAttempt.catch) mutedAttempt.catch(finish);
+          });
+        }
+      })();
+    </script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
