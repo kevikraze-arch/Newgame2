@@ -23,10 +23,21 @@
       href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@700;800;900&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="./assets/index-Bnvyi_Wr.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-XA4wuvbQ.css">
+    <script type="module" crossorigin src="./assets/index-4--Xvi3W.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CMjetPAL.css">
   </head>
   <body>
+    <div id="studio-intro" class="studio-intro" role="dialog" aria-label="Braw Studios">
+      <video
+        id="studio-intro-video"
+        class="studio-intro-video"
+        playsinline
+        webkit-playsinline
+        preload="auto"
+        src="./intro/braw-studios.mp4"
+      ></video>
+      <button id="studio-intro-skip" class="studio-intro-skip" type="button">Skip</button>
+    </div>
     <main id="game-shell">
       <!-- Layer 1: Illustrated Cartoon 3D World Background -->
       <div id="bg-layer" class="bg-layer"></div>
@@ -47,21 +58,38 @@
           <span class="moves-caption">MOVES</span>
         </div>
 
-        <button id="btn-stage-cycle" class="stage-banner" type="button" title="Tap to preview next Level">
+        <div class="stage-banner">
           <div class="stage-title-row">
-            <span id="ui-stage-label">LV 1 • SKY CITADEL ▸</span>
+            <button id="btn-stage-prev" class="stage-step-btn" type="button" aria-label="Previous Level" title="Previous Level">
+              ◂
+            </button>
+            <button id="btn-stage-select" class="stage-label-btn" type="button" title="Tap to choose any Level">
+              <span id="ui-stage-label">LV 1 • SKY CITADEL ▾</span>
+            </button>
+            <button id="btn-stage-cycle" class="stage-step-btn" type="button" aria-label="Next Level" title="Next Level">
+              ▸
+            </button>
           </div>
           <div class="shield-track">
             <div id="ui-shield-fill" class="shield-fill" style="width: 100%"></div>
             <span id="ui-shield-text" class="shield-text">BOSS 100%</span>
           </div>
-        </button>
+        </div>
 
         <div class="top-right-cluster">
           <div class="coin-pill">
             <span class="coin-dot"></span>
             <span id="ui-coins">250</span>
           </div>
+          <button
+            id="btn-menu"
+            class="round-icon-btn is-gold"
+            type="button"
+            aria-label="Main Menu & Tutorial"
+            title="Main Menu & How to Play"
+          >
+            <span>☰</span>
+          </button>
           <button
             id="btn-notify"
             class="round-icon-btn"
@@ -137,11 +165,87 @@
           <span class="tray-badge" id="badge-wild">2</span>
         </button>
 
-        <button id="btn-swap" class="tray-btn is-swap" type="button">
+        <button id="btn-swap" class="tray-btn is-swap" type="button" title="Swap Current & Next Orb (Limited per Stage!)">
           <span class="tray-emoji">⇄</span>
           <span class="tray-label">Swap</span>
+          <span class="tray-badge" id="badge-swap">3</span>
         </button>
       </footer>
+
+      <!-- Live Guided Objective / Tutorial Banner -->
+      <div id="objective-banner" class="objective-banner is-hidden">
+        <span id="objective-text">🎯 Match 3+ orbs to carve a gap, then shoot the golden Boss Core!</span>
+        <button id="btn-exit-tutorial" class="exit-tut-pill is-hidden" type="button">EXIT ✕</button>
+      </div>
+
+      <!-- Main Menu Overlay -->
+      <div id="main-menu" class="menu-overlay" role="dialog" aria-labelledby="menu-title">
+        <div class="menu-card">
+          <div class="menu-crown">✨ MYTHIC ORBITAL PINBALL ✨</div>
+          <h1 id="menu-title" class="menu-logo">ASTRA SLING</h1>
+          <p class="menu-tagline">
+            Match 3+ orbs to open a gap, trigger linked <strong>Scoops, Bats, Pipes &amp; Spirals</strong>, and shatter the <strong>3D Boss Core</strong>!
+          </p>
+
+          <div class="menu-quick-goals">
+            <div class="goal-chip"><span>🎯</span><small>Hit Core</small></div>
+            <div class="goal-chip"><span>🥄</span><small>Scoop Drop</small></div>
+            <div class="goal-chip"><span>🏓</span><small>Bat Lock</small></div>
+            <div class="goal-chip"><span>🎺</span><small>Warp Pipes</small></div>
+          </div>
+
+          <div class="modal-btn-stack">
+            <button id="btn-menu-play" class="big-play-btn" type="button">PLAY LEVEL 1 ▸</button>
+            <button id="btn-menu-levels" class="blue-action-btn" type="button">
+              🗺️ SELECT LEVEL
+            </button>
+            <button id="btn-menu-tutorial" class="gold-continue-btn" type="button">
+              🎓 TUTORIAL &amp; LIVE DEMOS
+            </button>
+            <button id="btn-menu-practice" class="blue-action-btn" type="button">
+              🕹️ HANDS-ON TRAINING STAGE
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Level Select Modal (Replay Any Earlier Level Anytime!) -->
+      <div id="level-select-modal" class="menu-overlay is-hidden" role="dialog" aria-labelledby="lvl-select-title">
+        <div class="tutorial-card level-select-card">
+          <div class="tut-header">
+            <span class="tut-step-pill" id="lvl-unlocked-pill">UNLOCKED: LV 1</span>
+            <button id="btn-lvl-close" class="tut-close-btn" type="button" aria-label="Close Level Select">✕</button>
+          </div>
+          <h2 id="lvl-select-title" class="tut-heading">CHOOSE A LEVEL</h2>
+          <button id="btn-jump-latest" class="gold-continue-btn is-compact jump-latest-btn" type="button">
+            ⚡ JUMP TO LATEST (LV 1)
+          </button>
+          <div id="level-grid" class="level-grid"></div>
+        </div>
+      </div>
+
+      <!-- Interactive Visual Tutorial & Animated Demo Modal -->
+      <div id="tutorial-modal" class="menu-overlay is-hidden" role="dialog" aria-labelledby="tut-title">
+        <div class="tutorial-card">
+          <div class="tut-header">
+            <span class="tut-step-pill" id="tut-step-pill">DEMO 1 / 5</span>
+            <button id="btn-tut-close" class="tut-close-btn" type="button" aria-label="Close Tutorial">✕</button>
+          </div>
+          <h2 id="tut-title" class="tut-heading">CARVE &amp; HIT THE BOSS CORE</h2>
+          <div class="tut-canvas-wrap">
+            <canvas id="tutorial-demo-canvas" width="320" height="200"></canvas>
+          </div>
+          <p id="tut-desc" class="tut-desc">
+            Match 3+ same-color orbs to clear armor, then shoot straight into the glowing golden Boss Core for massive CRIT damage!
+          </p>
+          <div class="tut-dots" id="tut-dots"></div>
+          <div class="tut-nav-row">
+            <button id="btn-tut-prev" class="tut-nav-btn" type="button">◂ PREV</button>
+            <button id="btn-tut-try" class="gold-continue-btn is-compact" type="button">🕹️ TRY IT LIVE</button>
+            <button id="btn-tut-next" class="tut-nav-btn is-primary" type="button">NEXT ▸</button>
+          </div>
+        </div>
+      </div>
 
       <!-- Stage Clear / Game Over Modal -->
       <div id="win-modal" class="win-modal is-hidden" role="dialog" aria-labelledby="win-heading">
@@ -163,5 +267,56 @@
       </div>
     </main>
 
+    <script>
+      (function () {
+        var root = document.getElementById('studio-intro');
+        var video = document.getElementById('studio-intro-video');
+        if (!root || !video) return;
+        var finished = false;
+        function hideNativeSplash() {
+          try {
+            var splash = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SplashScreen;
+            if (splash && splash.hide) splash.hide();
+          } catch (e) {}
+        }
+        function finish() {
+          if (finished) return;
+          finished = true;
+          clearTimeout(failTimer);
+          clearTimeout(capTimer);
+          try { video.pause(); } catch (e) {}
+          root.classList.add('is-fading');
+          setTimeout(function () {
+            if (root.parentNode) root.parentNode.removeChild(root);
+          }, 520);
+        }
+        var failTimer = setTimeout(function () {
+          if (video.paused || video.currentTime < 0.15) finish();
+        }, 2500);
+        var capTimer = setTimeout(finish, 6500);
+        root.addEventListener('pointerdown', finish);
+        document.getElementById('studio-intro-skip').addEventListener('pointerdown', function (event) {
+          event.preventDefault();
+          finish();
+        });
+        video.addEventListener('ended', finish);
+        video.addEventListener('error', finish);
+        video.addEventListener('playing', function () {
+          clearTimeout(failTimer);
+          hideNativeSplash();
+        });
+        video.playsInline = true;
+        video.muted = false;
+        hideNativeSplash();
+        var attempt = video.play();
+        if (attempt && attempt.catch) {
+          attempt.catch(function () {
+            video.muted = true;
+            var mutedAttempt = video.play();
+            if (mutedAttempt && mutedAttempt.catch) mutedAttempt.catch(finish);
+          });
+        }
+      })();
+    </script>
   </body>
 </html>
