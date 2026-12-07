@@ -17,9 +17,9 @@
       "initialViewportFitValueHint": "cover"
     },
     "SplashScreen": {
-      "launchShowDuration": 1400,
+      "launchShowDuration": 0,
       "launchAutoHide": true,
-      "backgroundColor": "#07090f",
+      "backgroundColor": "#000000",
       "androidSplashResourceName": "splash",
       "androidScaleType": "CENTER_CROP",
       "showSpinner": false,

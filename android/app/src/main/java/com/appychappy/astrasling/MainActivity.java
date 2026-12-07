@@ -5,15 +5,18 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.WebView;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        allowIntroAutoplay();
         hideSystemBars();
         View decor = getWindow().getDecorView();
         decor.setOnSystemUiVisibilityChangeListener(visibility -> {
@@ -26,6 +29,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        allowIntroAutoplay();
         hideSystemBars();
         getWindow().getDecorView().post(this::hideSystemBars);
     }
@@ -36,6 +40,14 @@ public class MainActivity extends BridgeActivity {
         if (hasFocus) {
             hideSystemBars();
         }
+    }
+
+    private void allowIntroAutoplay() {
+        Bridge bridge = getBridge();
+        if (bridge == null) return;
+        WebView webView = bridge.getWebView();
+        if (webView == null) return;
+        webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
     }
 
     private void hideSystemBars() {
