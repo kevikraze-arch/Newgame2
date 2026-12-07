@@ -191,8 +191,12 @@ const threeLayer = new ThreeTouchLayer(threeContainer);
 let W = 390;
 let H = 760;
 let S = 1;
+let boardReady = false;
+let relayouting = false;
 
 function resizeViewport() {
+  const prevW = W;
+  const prevH = H;
   const rect = shell.getBoundingClientRect();
   W = Math.max(300, rect.width);
   H = Math.max(520, rect.height);
@@ -204,6 +208,16 @@ function resizeViewport() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   threeLayer.resize(W, H);
+
+  // Android fullscreen and the system "swipe to exit" hint change the WebView
+  // size after the first layout. Rebuild an unstarted level so the cluster is
+  // measured against the real board instead of immediately overflowing.
+  const resized = Math.abs(W - prevW) > 2 || Math.abs(H - prevH) > 2;
+  if (boardReady && !relayouting && resized && !hasFiredThisStage && !shot) {
+    relayouting = true;
+    initLevel(level);
+    relayouting = false;
+  }
 }
 resizeViewport();
 window.addEventListener('resize', resizeViewport);
@@ -306,6 +320,7 @@ let lost = false;
 let winTimer = 0;
 let shotsUntilDrop = 3;
 let overloadTimer = 0;
+let orbitGrace = 0;
 let hasFiredThisStage = false;
 let turnPendingEnd = false;
 let turnSettleTimer = 0;
@@ -886,6 +901,7 @@ function initLevel(lvl) {
   winTimer = 0;
   shotsUntilDrop = spec.dropEvery;
   overloadTimer = 0;
+  orbitGrace = 0.9;
   hasFiredThisStage = false;
   turnPendingEnd = false;
   turnSettleTimer = 0;
@@ -3156,8 +3172,37 @@ function drawCartoonLauncher(s, aimAngle, pullX, pullY, now) {
 // ============================================================================
 // MAIN PHYSICS & RENDER LOOP
 // ============================================================================
-initLevel(level);
 let lastTime = performance.now();
+let loopStarted = false;
+
+function bootBoard() {
+  const rect = shell.getBoundingClientRect();
+  if (rect.width < 80 || rect.height < 80) {
+    requestAnimationFrame(bootBoard);
+    return;
+  }
+  resizeViewport();
+  if (!boardReady) {
+    relayouting = true;
+    initLevel(level);
+    relayouting = false;
+    boardReady = true;
+  }
+  if (!loopStarted) {
+    loopStarted = true;
+    lastTime = performance.now();
+    requestAnimationFrame(frame);
+  }
+}
+
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => {
+    if (!boardReady) return;
+    resizeViewport();
+  }).observe(shell);
+}
+
+requestAnimationFrame(bootBoard);
 
 function computeAimPreview(c, s, cR, oR, GM, launcher, elapsed) {
   const maxSteps = 148;
@@ -3515,8 +3560,11 @@ function frame(now) {
       }
     }
 
-    // Cluster Max-Size Overload Penalty
-    if (!won && outerEdge > dangerR()) {
+    // Cluster Max-Size Overload Penalty. A short grace covers the frame where
+    // Android applies fullscreen insets and the board is rebuilt.
+    if (orbitGrace > 0) {
+      orbitGrace = Math.max(0, orbitGrace - dt);
+    } else if (!won && outerEdge > dangerR()) {
       overloadTimer += dt;
       if (overloadTimer >= 1.6) {
         overloadTimer = 0;
@@ -4551,5 +4599,3 @@ function frame(now) {
   ctx.restore();
   requestAnimationFrame(frame);
 }
-
-requestAnimationFrame(frame);
