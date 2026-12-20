@@ -268,6 +268,11 @@ let lastShotWasBanked = false;
 const MAX_SWAPS_PER_STAGE = 3;
 let swapsLeft = MAX_SWAPS_PER_STAGE;
 let menuOpen = true;
+// Extra moves: +3 per rescue, and the price doubles each time within one attempt.
+const CONTINUE_MOVES = 3;
+const CONTINUE_BASE_COST = 100;
+let continuesThisAttempt = 0;
+const continueCost = () => CONTINUE_BASE_COST * 2 ** continuesThisAttempt;
 let tutorialModalOpen = false;
 let levelSelectOpen = false;
 let isTrainingMode = false;
@@ -595,20 +600,25 @@ function syncHud() {
   uiMoves.textContent = `${moves}`;
   const world = WORLDS[worldIdx];
   const pct = getShieldPct();
-  const lvlTag = isTrainingMode
-    ? `TRAINING ${trainingPhase + 1}/3`
-    : level <= TOTAL_CAMPAIGN_LEVELS
-      ? `LV ${level}/${TOTAL_CAMPAIGN_LEVELS}`
-      : `LV ${level}★`;
-  uiStageLabel.textContent = isTrainingMode
-    ? `🎓 ${lvlTag} • PRACTICE`
+  // The banner is only ~60px wide on a phone, so the label stays short;
+  // the full stage name lives in the tooltip and the level picker.
+  const stageName = isTrainingMode
+    ? 'PRACTICE'
     : spec.isBankStage
-      ? `${lvlTag} • BANK SHOT ▾`
+      ? 'BANK SHOT'
       : spec.isPinata
-        ? `${lvlTag} • PINATA BOSS ▾`
-        : `${lvlTag} • ${world.name.toUpperCase()} ▾`;
+        ? 'PINATA BOSS'
+        : world.name.toUpperCase();
+  uiStageLabel.textContent = isTrainingMode
+    ? `🎓 ${trainingPhase + 1}/3`
+    : level <= TOTAL_CAMPAIGN_LEVELS
+      ? `LV ${level}`
+      : `LV ${level}★`;
+  btnStageSelect.title = `${stageName} • Tap to choose any Level`;
   uiShieldFill.style.width = `${pct}%`;
-  uiShieldText.textContent = bossHp <= 0 ? 'SHATTERED!' : `BOSS ${pct}% (${orbs.length} ORBS)`;
+  const shieldRoomy = uiShieldText.clientWidth === 0 || uiShieldText.clientWidth >= 76;
+  uiShieldText.textContent =
+    bossHp <= 0 ? (shieldRoomy ? 'SHATTERED!' : 'DONE!') : shieldRoomy ? `BOSS ${pct}%` : `${pct}%`;
   uiCoins.textContent = `${coins}`;
 
   if (btnMenuPlay) {
@@ -832,6 +842,7 @@ function setupBoardContraptions(c, outer) {
 
 function initLevel(lvl) {
   isTrainingMode = false;
+  continuesThisAttempt = 0;
   const prevHighest = highestLevel;
   level = Math.max(1, lvl);
   savedCampaignLevel = level;
@@ -1220,10 +1231,9 @@ function showOutOfMovesModal() {
   if (isTrainingMode) {
     btnContinueMoves.textContent = '🎁 FREE +5 PRACTICE MOVES!';
   } else {
-    const cost = coins >= 50 ? 50 : 0;
-    btnContinueMoves.textContent = cost > 0 ? '+5 MOVES (50 🪙)' : '🎁 FREE +3 MOVES!';
+    btnContinueMoves.textContent = `+${CONTINUE_MOVES} MOVES (${continueCost()} 🪙)`;
   }
-  btnContinueMoves.classList.remove('is-hidden');
+  btnContinueMoves.classList.toggle('is-hidden', !isTrainingMode && coins < continueCost());
 
   winStars.textContent = '⏳ 0 MOVES';
   winHeading.textContent = isTrainingMode
@@ -2568,13 +2578,14 @@ btnContinueMoves.addEventListener('click', () => {
   if (isTrainingMode) {
     moves += 5;
     spawnPopup(W / 2, corePos().y + 64, '🎓 +5 FREE PRACTICE MOVES!', '#6ee7b7', true);
-  } else if (coins >= 50) {
-    coins -= 50;
-    moves += 5;
-    spawnPopup(W / 2, corePos().y + 64, '⏳ +5 EXTRA MOVES!', '#ffe066', true);
   } else {
-    moves += 3;
-    spawnPopup(W / 2, corePos().y + 64, '🎁 +3 BONUS MOVES!', '#ffe066', true);
+    const cost = continueCost();
+    if (coins < cost) return;
+    coins -= cost;
+    continuesThisAttempt++;
+    moves += CONTINUE_MOVES;
+    saveProgress();
+    spawnPopup(W / 2, corePos().y + 64, `⏳ +${CONTINUE_MOVES} EXTRA MOVES!`, '#ffe066', true);
   }
   lost = false;
   zeroMovesTimer = 0;
