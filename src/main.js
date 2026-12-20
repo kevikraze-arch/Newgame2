@@ -146,7 +146,7 @@ const BASE_LAUNCHERS = [
     name: 'Crossbow',
     perk: 'Speed 1.28x • Long Bank-Shot Sight!',
     unlockLvl: 7,
-    unlockCoins: 250,
+    unlockCoins: 400,
     speed: 5.8,
     aimSteps: 102,
     powerMul: 1.08,
@@ -160,7 +160,7 @@ const BASE_LAUNCHERS = [
     name: 'Frost Mortar',
     perk: 'Power 1.16x • Matches Chill Guards 2s!',
     unlockLvl: 14,
-    unlockCoins: 450,
+    unlockCoins: 800,
     speed: 5.05,
     aimSteps: 70,
     powerMul: 1.16,
@@ -252,7 +252,7 @@ function getActiveLauncher() {
   return dragonShots > 0 ? DRAGON_ULTIMATE : BASE_LAUNCHERS[launcherIdx];
 }
 
-let coins = typeof saved?.coins === 'number' ? saved.coins : 250;
+let coins = typeof saved?.coins === 'number' ? saved.coins : 100;
 let notifBonusClaimed = Boolean(saved?.notifBonusClaimed);
 let manualTuneOverride = false;
 let score = 0;
@@ -270,7 +270,15 @@ let swapsLeft = MAX_SWAPS_PER_STAGE;
 let menuOpen = true;
 // Extra moves: +3 per rescue, and the price doubles each time within one attempt.
 const CONTINUE_MOVES = 3;
-const CONTINUE_BASE_COST = 100;
+const CONTINUE_BASE_COST = 150;
+// Coin economy. A win pays roughly 15-35, so one booster is several levels of saving.
+const COST_FREEZE = 100;
+const COST_PIERCE = 120;
+const COST_RAINBOW = 120;
+const COST_DRAGON = 200;
+const JACKPOT_COINS = 15;
+const NOTIFY_BONUS_COINS = 50;
+const winCoins = (stars, streakNow) => 10 + stars * 5 + Math.min(streakNow, 5) * 2;
 let continuesThisAttempt = 0;
 const continueCost = () => CONTINUE_BASE_COST * 2 ** continuesThisAttempt;
 let tutorialModalOpen = false;
@@ -668,13 +676,13 @@ function syncHud() {
     btnDragonFury.classList.add('is-active');
     uiDragonStatus.textContent = `x${dragonShots}`;
     uiDragonFill.style.width = '100%';
-    uiDragonSub.textContent = 'ACTIVE! +3 (60🪙)';
+    uiDragonSub.textContent = `ACTIVE! +3 (${COST_DRAGON}🪙)`;
   } else {
     badgeLauncher.classList.add('is-hidden');
     btnDragonFury.classList.remove('is-active');
     uiDragonStatus.textContent = `${dragonCharge}/${DRAGON_FURY_MAX}`;
     uiDragonFill.style.width = `${Math.min(100, (dragonCharge / DRAGON_FURY_MAX) * 100)}%`;
-    uiDragonSub.textContent = '+3 (60🪙)';
+    uiDragonSub.textContent = `+3 (${COST_DRAGON}🪙)`;
   }
 }
 
@@ -1521,9 +1529,9 @@ function triggerJackpotSpectacle(originX, originY) {
   hitStop = 0.085;
   triggerFlash('#ffe066', 0.52);
   shake = 18;
-  coins += 50;
+  coins += JACKPOT_COINS;
 
-  spawnPopup(W / 2, corePos().y - 32, '🌟 JACKPOT FRENZY! +50 🪙', '#ffe066', true);
+  spawnPopup(W / 2, corePos().y - 32, `🌟 JACKPOT FRENZY! +${JACKPOT_COINS} 🪙`, '#ffe066', true);
   spawnRing(originX, originY, '#ffe066', 175 * S);
   spawnBurst(originX, originY, '#ffeb3b', 36, 1.45);
 
@@ -1896,7 +1904,7 @@ function triggerVictory() {
   }
 
   const stars = lives === 3 && moves >= 4 ? 3 : lives >= 2 ? 2 : 1;
-  const coinReward = 45 + stars * 25 + streak * 10;
+  const coinReward = winCoins(stars, streak);
   coins += coinReward;
   score += moves * 350;
   saveProgress(level + 1);
@@ -2389,10 +2397,10 @@ btnNotify.addEventListener('click', async () => {
   const res = await notifier.requestAndEnable(level);
   if ((res.granted || res.reason === 'unsupported') && !notifBonusClaimed) {
     notifBonusClaimed = true;
-    coins += 100;
+    coins += NOTIFY_BONUS_COINS;
     saveProgress();
     sfx.playJackpot();
-    spawnPopup(W / 2, corePos().y - 16, '🔔 ALERTS ON! +100 🪙 BONUS!', '#ffe066', true);
+    spawnPopup(W / 2, corePos().y - 16, `🔔 ALERTS ON! +${NOTIFY_BONUS_COINS} 🪙 BONUS!`, '#ffe066', true);
   } else if (res.alreadyGranted) {
     sfx.playBooster();
     spawnPopup(W / 2, corePos().y - 16, '📲 Test Alert Sent to Phone!', '#85f2ff', true);
@@ -2417,8 +2425,8 @@ btnAudio.addEventListener('click', () => {
 btnDragonFury.addEventListener('click', () => {
   sfx.unlock();
   if (won || lost) return;
-  if (coins >= 60) {
-    coins -= 60;
+  if (coins >= COST_DRAGON) {
+    coins -= COST_DRAGON;
     dragonShots += 3;
     saveProgress();
     sfx.playJackpot();
@@ -2431,7 +2439,7 @@ btnDragonFury.addEventListener('click', () => {
     spawnPopup(
       W / 2,
       slingPos().y - 56,
-      `Need 60 🪙 for +3 Dragon! (Fury ${dragonCharge}/${DRAGON_FURY_MAX})`,
+      `Need ${COST_DRAGON} 🪙 for +3 Dragon! (Fury ${dragonCharge}/${DRAGON_FURY_MAX})`,
       '#ff8fa3'
     );
   }
@@ -2512,11 +2520,11 @@ btnSlow.addEventListener('click', () => {
   sfx.unlock();
   if (won || lost) return;
   if (boosters.slow <= 0) {
-    if (coins >= 40) {
-      coins -= 40;
+    if (coins >= COST_FREEZE) {
+      coins -= COST_FREEZE;
       boosters.slow = 1;
     } else {
-      spawnPopup(W / 2, slingPos().y - 45, 'Need 40 🪙 for Freeze!', '#ff8fa3');
+      spawnPopup(W / 2, slingPos().y - 45, `Need ${COST_FREEZE} 🪙 for Freeze!`, '#ff8fa3');
       return;
     }
   }
@@ -2533,11 +2541,11 @@ btnPhase.addEventListener('click', () => {
   sfx.unlock();
   if (won || lost) return;
   if (boosters.phase <= 0) {
-    if (coins >= 50) {
-      coins -= 50;
+    if (coins >= COST_PIERCE) {
+      coins -= COST_PIERCE;
       boosters.phase = 1;
     } else {
-      spawnPopup(W / 2, slingPos().y - 45, 'Need 50 🪙 for Pierce!', '#ff8fa3');
+      spawnPopup(W / 2, slingPos().y - 45, `Need ${COST_PIERCE} 🪙 for Pierce!`, '#ff8fa3');
       return;
     }
   }
@@ -2554,11 +2562,11 @@ btnWild.addEventListener('click', () => {
   sfx.unlock();
   if (won || lost) return;
   if (boosters.wild <= 0) {
-    if (coins >= 50) {
-      coins -= 50;
+    if (coins >= COST_RAINBOW) {
+      coins -= COST_RAINBOW;
       boosters.wild = 1;
     } else {
-      spawnPopup(W / 2, slingPos().y - 45, 'Need 50 🪙 for Rainbow!', '#ff8fa3');
+      spawnPopup(W / 2, slingPos().y - 45, `Need ${COST_RAINBOW} 🪙 for Rainbow!`, '#ff8fa3');
       return;
     }
   }
