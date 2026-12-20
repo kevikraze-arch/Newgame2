@@ -42,7 +42,7 @@ export class RetentionNotifier {
 
       navigator.serviceWorker.addEventListener('message', (event) => {
         if (event.data && event.data.type === 'CLAIM_NOTIFICATION_REWARD') {
-          this.onRewardClaimed?.(event.data.coins || 75);
+          this.onRewardClaimed?.(event.data.coins || 25);
         }
       });
     }
@@ -91,7 +91,7 @@ export class RetentionNotifier {
         title: `🎯 Level ${currentLevel} Bonus Alert!`,
         body: 'Notifications are active! We will ping you when Bonus Chests recharge.',
         tag: 'astra-test-ping',
-        rewardCoins: 50
+        rewardCoins: 25
       });
       return { granted: true, alreadyGranted: true };
     }
@@ -109,7 +109,7 @@ export class RetentionNotifier {
           title: '🔔 Astra Sling Alerts Unlocked!',
           body: 'Awesome! Watch for Daily Coins, Free Boosters & Boss Events!',
           tag: 'astra-welcome-ping',
-          rewardCoins: 75
+          rewardCoins: 25
         });
         return { granted: true, firstTime: true };
       }
@@ -155,7 +155,7 @@ export class RetentionNotifier {
         ? `Boss on Level ${context.level} is waiting — tap to play & claim +75 🪙!`
         : pick.body,
       tag: 'astra-comeback',
-      rewardCoins: 75
+      rewardCoins: 25
     };
 
     // Schedule comeback ping (60s after backgrounding so players see re-engagement on phone)
