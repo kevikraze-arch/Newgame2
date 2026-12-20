@@ -1042,3 +1042,30 @@ body {
   letter-spacing: 0.04em;
   cursor: pointer;
 }
+
+/* Store row under the main menu buttons (Android app only) */
+.store-links {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 2px;
+}
+
+.store-links.is-hidden {
+  display: none;
+}
+
+.store-link-btn {
+  background: none;
+  border: 0;
+  padding: 6px 4px;
+  color: #cbd5e1;
+  font: 800 12px 'Nunito', sans-serif;
+  letter-spacing: 0.04em;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.store-link-btn.is-hidden {
+  display: none;
+}

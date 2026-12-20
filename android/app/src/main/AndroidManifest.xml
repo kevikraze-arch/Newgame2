@@ -22,6 +22,11 @@
             </intent-filter>
         </activity>
 
+        <!-- AdMob App ID. Comes from the ASTRA_ADMOB_APP_ID build variable; defaults to Google's sample app ID. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="@string/admob_app_id" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -32,10 +37,12 @@
     </application>
 
     <!--
-      INTERNET is required by the Android WebView that serves the bundled game
-      from the in-app https://localhost origin. Gameplay, saves, and audio stay
-      on device. The bell button uses the Web Notifications API, which this
-      WebView does not implement, so POST_NOTIFICATIONS is intentionally absent.
+      INTERNET serves the bundled game from the in-app https://localhost origin
+      and loads AdMob ads and Google Play Billing. Gameplay, saves, and audio stay
+      on device and the game still plays offline (ads are simply skipped). The ads
+      and billing libraries merge their own permissions (AD_ID, BILLING). The bell
+      button uses the Web Notifications API, which this WebView does not implement,
+      so POST_NOTIFICATIONS is intentionally absent.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
 </manifest>

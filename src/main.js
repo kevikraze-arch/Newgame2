@@ -3,6 +3,7 @@ import { ThreeTouchLayer } from './engine/threeTouchLayer.js';
 import { sfx } from './audio/synth.js';
 import { RetentionNotifier } from './services/notifications.js';
 import { TUTORIAL_SLIDES, TutorialDemoPlayer } from './tutorialDemos.js';
+import * as monetization from './services/monetization.js';
 
 // --- DOM Elements ---
 const shell = document.getElementById('game-shell');
@@ -82,6 +83,12 @@ const winSub = document.getElementById('win-sub');
 const winScoreVal = document.getElementById('win-score-val');
 const btnContinueMoves = document.getElementById('btn-continue-moves');
 const btnNextLevel = document.getElementById('btn-next-level');
+const btnRevive = document.getElementById('btn-revive');
+const btnRemoveAds = document.getElementById('btn-remove-ads');
+const btnRemoveAdsFail = document.getElementById('btn-remove-ads-fail');
+const storeLinks = document.getElementById('store-links');
+const btnRestorePurchases = document.getElementById('btn-restore-purchases');
+const btnPrivacyOptions = document.getElementById('btn-privacy-options');
 
 // --- Rich Cartoon-3D Candy/Toy Ball Palette (Spot-On Look Preserved!) ---
 const BALL_STYLES = [
@@ -282,6 +289,8 @@ let lastShotWasBanked = false;
 const MAX_SWAPS_PER_STAGE = 3;
 let swapsLeft = MAX_SWAPS_PER_STAGE;
 let menuOpen = true;
+let lostByLives = false;
+let reviveUsedThisStage = false;
 let tutorialModalOpen = false;
 let levelSelectOpen = false;
 let isTrainingMode = false;
@@ -847,6 +856,10 @@ function setupBoardContraptions(c, outer) {
 
 function initLevel(lvl) {
   isTrainingMode = false;
+  lostByLives = false;
+  reviveUsedThisStage = false;
+  btnRevive.classList.add('is-hidden');
+  btnRemoveAdsFail.classList.add('is-hidden');
   const prevHighest = highestLevel;
   level = Math.max(1, lvl);
   savedCampaignLevel = level;
@@ -1038,6 +1051,9 @@ function initLevel(lvl) {
  * Lets players physically try Core Matching/Swaps, Scoop Catch-and-Top-Drop, and Linked Bats/Pipes/Spirals!
  */
 function initTrainingStage(phase = 0) {
+  lostByLives = false;
+  btnRevive.classList.add('is-hidden');
+  btnRemoveAdsFail.classList.add('is-hidden');
   if (!isTrainingMode) {
     savedCampaignLevel = level;
   }
@@ -1202,6 +1218,91 @@ function spawnSkyDropBalls(count = 1) {
   spawnPopup(c.x, 110, `☄️ +${count} ARMOR DROP!`, '#ff8fa3');
 }
 
+// --- Ads & "Remove Ads" purchase (Android app only; hidden on the web build) ---
+let storeBusy = false;
+
+function syncStoreUi() {
+  const st = monetization.getState();
+  const canSell = st.native && st.billingAvailable && !st.adsRemoved;
+  const label = `🚫 REMOVE ADS (${st.priceLabel})`;
+  btnRemoveAds.textContent = label;
+  btnRemoveAdsFail.textContent = label;
+  btnRemoveAds.classList.toggle('is-hidden', !canSell);
+  btnRemoveAdsFail.classList.toggle('is-hidden', !(canSell && lost));
+  storeLinks.classList.toggle('is-hidden', !(st.native && (st.billingAvailable || st.privacyOptionsRequired)));
+  btnRestorePurchases.classList.toggle('is-hidden', !(st.billingAvailable && !st.adsRemoved));
+  btnPrivacyOptions.classList.toggle('is-hidden', !st.privacyOptionsRequired);
+
+  // One revive per stage attempt after losing all hearts: free for Remove Ads owners, a rewarded video otherwise.
+  const reviveOffered = lost && lostByLives && !isTrainingMode && !reviveUsedThisStage && (st.adsRemoved || st.rewardedReady);
+  btnRevive.textContent = st.adsRemoved ? '❤️ FREE REVIVE (+1 ❤️)' : '▶ WATCH AD: REVIVE +1 ❤️';
+  btnRevive.classList.toggle('is-hidden', !reviveOffered);
+}
+
+monetization.onChange(syncStoreUi);
+monetization.init().then(syncStoreUi);
+
+async function buyRemoveAds() {
+  if (storeBusy) return;
+  storeBusy = true;
+  sfx.unlock();
+  const result = await monetization.purchaseRemoveAds();
+  storeBusy = false;
+  const y = corePos().y + 56;
+  if (result === 'purchased') {
+    sfx.playJackpot();
+    spawnPopup(W / 2, y, '🎉 ADS REMOVED! THANK YOU!', '#6ee7b7', true);
+  } else if (result === 'pending') {
+    spawnPopup(W / 2, y, '⏳ Purchase pending approval', '#ffe066', true);
+  } else if (result === 'unavailable') {
+    spawnPopup(W / 2, y, 'Store unavailable. Try again later', '#ff8fa3', true);
+  }
+  syncStoreUi();
+}
+
+btnRemoveAds.addEventListener('click', buyRemoveAds);
+btnRemoveAdsFail.addEventListener('click', buyRemoveAds);
+
+btnRestorePurchases.addEventListener('click', async () => {
+  if (storeBusy) return;
+  storeBusy = true;
+  sfx.unlock();
+  const result = await monetization.restorePurchases();
+  storeBusy = false;
+  const y = corePos().y + 56;
+  if (result === 'restored') spawnPopup(W / 2, y, '✅ REMOVE ADS RESTORED!', '#6ee7b7', true);
+  else if (result === 'none') spawnPopup(W / 2, y, 'No purchases to restore', '#cbd5e1', true);
+  else spawnPopup(W / 2, y, 'Store unavailable. Try again later', '#ff8fa3', true);
+  syncStoreUi();
+});
+
+btnPrivacyOptions.addEventListener('click', () => monetization.showPrivacyOptions());
+
+btnRevive.addEventListener('click', async () => {
+  if (storeBusy || !lost || !lostByLives || reviveUsedThisStage) return;
+  storeBusy = true;
+  sfx.unlock();
+  const earned = monetization.getState().adsRemoved || (await monetization.showRewarded());
+  storeBusy = false;
+  if (!earned || !lost) {
+    syncStoreUi();
+    return;
+  }
+  reviveUsedThisStage = true;
+  lives = 1;
+  lost = false;
+  lostByLives = false;
+  zeroMovesTimer = 0;
+  turnPendingEnd = false;
+  if (moves <= 0) moves = 3;
+  winModal.classList.add('is-hidden');
+  pickSmartColors(true);
+  sfx.playBooster();
+  spawnPopup(W / 2, corePos().y + 64, '❤️ REVIVED! KEEP GOING!', '#6ee7b7', true);
+  syncHud();
+  syncStoreUi();
+});
+
 function loseHeart(reasonText) {
   if (won || lost) return;
   lives = Math.max(0, lives - 1);
@@ -1214,8 +1315,10 @@ function loseHeart(reasonText) {
 
   if (lives <= 0) {
     lost = true;
+    lostByLives = true;
     setTimeout(() => {
       btnContinueMoves.classList.add('is-hidden');
+      syncStoreUi();
       winStars.textContent = '💔 💔 💔';
       winHeading.textContent = isTrainingMode
         ? `TRAINING STEP ${trainingPhase + 1} FAILED`
@@ -1231,6 +1334,8 @@ function loseHeart(reasonText) {
 function showOutOfMovesModal() {
   if (won || lost) return;
   lost = true;
+  lostByLives = false;
+  syncStoreUi();
   sfx.playLifeLost();
 
   if (isTrainingMode) {
@@ -2602,8 +2707,19 @@ btnContinueMoves.addEventListener('click', () => {
   syncHud();
 });
 
-btnNextLevel.addEventListener('click', () => {
+let retryInFlight = false;
+btnNextLevel.addEventListener('click', async () => {
   sfx.unlock();
+  if (retryInFlight) return;
+  // Interstitial between a failed attempt and the retry (never in training, never for Remove Ads owners).
+  if (lost && !isTrainingMode) {
+    retryInFlight = true;
+    try {
+      await monetization.maybeShowInterstitial();
+    } finally {
+      retryInFlight = false;
+    }
+  }
   if (isTrainingMode) {
     if (lost) {
       initTrainingStage(trainingPhase);
