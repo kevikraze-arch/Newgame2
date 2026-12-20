@@ -11,6 +11,12 @@ def astraKeyAlias = System.getenv("ASTRA_KEY_ALIAS")
 def astraStorePassword = System.getenv("ASTRA_STORE_PASSWORD")
 def astraKeyPassword = System.getenv("ASTRA_KEY_PASSWORD")
 
+// AdMob App ID for the manifest. Set ASTRA_ADMOB_APP_ID (ca-app-pub-XXXX~YYYY) for
+// release builds; without it the build uses Google's public sample app ID, which
+// only serves test ads. The ad unit IDs are read by the web build from
+// VITE_ADMOB_INTERSTITIAL_ID and VITE_ADMOB_REWARDED_ID.
+def astraAdmobAppId = System.getenv("ASTRA_ADMOB_APP_ID") ?: "ca-app-pub-3940256099942544~3347511713"
+
 android {
     namespace = "com.appychappy.astrasling"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -21,6 +27,7 @@ android {
         versionCode 6
         versionName "1.0.5"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        resValue "string", "admob_app_id", astraAdmobAppId
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61

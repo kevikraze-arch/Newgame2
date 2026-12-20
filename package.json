@@ -15,9 +15,11 @@
     "vite": "^8.4.0"
   },
   "dependencies": {
+    "@capacitor-community/admob": "^8.5.1",
     "@capacitor/android": "^8.6.3",
     "@capacitor/core": "^8.6.3",
     "@capacitor/splash-screen": "^8.0.1",
+    "@capgo/native-purchases": "^8.11.2",
     "three": "^0.187.0"
   }
 }
