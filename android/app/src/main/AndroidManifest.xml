@@ -39,10 +39,12 @@
     <!--
       INTERNET serves the bundled game from the in-app https://localhost origin
       and loads AdMob ads and Google Play Billing. Gameplay, saves, and audio stay
-      on device and the game still plays offline (ads are simply skipped). The ads
-      and billing libraries merge their own permissions (AD_ID, BILLING). The bell
-      button uses the Web Notifications API, which this WebView does not implement,
-      so POST_NOTIFICATIONS is intentionally absent.
+      on device and the game still plays offline (ads are simply skipped). AD_ID is
+      declared on this manifest so Play's advertising ID check sees it on this
+      artifact, not only via the AdMob library merge. Play Billing merges BILLING.
+      The bell button uses the Web Notifications API, which this WebView does not
+      implement, so POST_NOTIFICATIONS is intentionally absent.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 </manifest>
