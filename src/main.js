@@ -4,6 +4,14 @@ import { sfx } from './audio/synth.js';
 import { RetentionNotifier } from './services/notifications.js';
 import { TUTORIAL_SLIDES, TutorialDemoPlayer } from './tutorialDemos.js';
 import * as monetization from './services/monetization.js';
+import { presentAstraShare } from './services/share.js';
+import {
+  getShareRewardState,
+  grantShareReward,
+  onShareRewardChange,
+  refreshShareReward,
+  shareStatusCopy
+} from './services/shareReward.js';
 
 // --- DOM Elements ---
 const shell = document.getElementById('game-shell');
@@ -86,6 +94,11 @@ const btnNextLevel = document.getElementById('btn-next-level');
 const btnRevive = document.getElementById('btn-revive');
 const btnRemoveAds = document.getElementById('btn-remove-ads');
 const btnRemoveAdsFail = document.getElementById('btn-remove-ads-fail');
+const shareAdFreeCard = document.getElementById('share-adfree-card');
+const btnShareAdFree = document.getElementById('btn-share-adfree');
+const shareAdFreeStatus = document.getElementById('share-adfree-status');
+const btnShareAdFreeFail = document.getElementById('btn-share-adfree-fail');
+const shareAdFreeStatusFail = document.getElementById('share-adfree-status-fail');
 const storeLinks = document.getElementById('store-links');
 const btnRestorePurchases = document.getElementById('btn-restore-purchases');
 const btnPrivacyOptions = document.getElementById('btn-privacy-options');
@@ -878,6 +891,8 @@ function initLevel(lvl) {
   reviveUsedThisStage = false;
   btnRevive.classList.add('is-hidden');
   btnRemoveAdsFail.classList.add('is-hidden');
+  btnShareAdFreeFail.classList.add('is-hidden');
+  shareAdFreeStatusFail.classList.add('is-hidden');
   continuesThisAttempt = 0;
   const prevHighest = highestLevel;
   level = Math.max(1, lvl);
@@ -1073,6 +1088,8 @@ function initTrainingStage(phase = 0) {
   lostByLives = false;
   btnRevive.classList.add('is-hidden');
   btnRemoveAdsFail.classList.add('is-hidden');
+  btnShareAdFreeFail.classList.add('is-hidden');
+  shareAdFreeStatusFail.classList.add('is-hidden');
   if (!isTrainingMode) {
     savedCampaignLevel = level;
   }
@@ -1240,6 +1257,24 @@ function spawnSkyDropBalls(count = 1) {
 // --- Ads & "Remove Ads" purchase (Android app only; hidden on the web build) ---
 let storeBusy = false;
 
+function syncShareUi() {
+  const st = monetization.getState();
+  const copy = shareStatusCopy(getShareRewardState(), { native: st.native, adsRemoved: st.adsRemoved });
+  btnShareAdFree.textContent = copy.button;
+  btnShareAdFreeFail.textContent = copy.button;
+  shareAdFreeStatus.textContent = copy.detail;
+  shareAdFreeStatusFail.textContent = copy.detail;
+  shareAdFreeCard.classList.remove('is-hidden');
+  const showFailShare = Boolean(lost);
+  btnShareAdFreeFail.classList.toggle('is-hidden', !showFailShare);
+  shareAdFreeStatusFail.classList.toggle('is-hidden', !showFailShare);
+}
+
+function showShareFeedback(message) {
+  shareAdFreeStatus.textContent = message;
+  if (lost) shareAdFreeStatusFail.textContent = message;
+}
+
 function syncStoreUi() {
   const st = monetization.getState();
   const canSell = st.native && st.billingAvailable && !st.adsRemoved;
@@ -1256,10 +1291,19 @@ function syncStoreUi() {
   const reviveOffered = lost && lostByLives && !isTrainingMode && !reviveUsedThisStage && (st.adsRemoved || st.rewardedReady);
   btnRevive.textContent = st.adsRemoved ? '❤️ FREE REVIVE (+1 ❤️)' : '▶ WATCH AD: REVIVE +1 ❤️';
   btnRevive.classList.toggle('is-hidden', !reviveOffered);
+  syncShareUi();
 }
 
 monetization.onChange(syncStoreUi);
+onShareRewardChange(() => {
+  monetization.syncShareAdFree();
+  syncStoreUi();
+});
 monetization.init().then(syncStoreUi);
+syncStoreUi();
+setInterval(() => {
+  refreshShareReward();
+}, 30_000);
 
 async function buyRemoveAds() {
   if (storeBusy) return;
@@ -1296,6 +1340,61 @@ btnRestorePurchases.addEventListener('click', async () => {
 });
 
 btnPrivacyOptions.addEventListener('click', () => monetization.showPrivacyOptions());
+
+let shareBusy = false;
+async function shareAstraSling() {
+  if (shareBusy) return;
+  shareBusy = true;
+  btnShareAdFree.disabled = true;
+  btnShareAdFreeFail.disabled = true;
+  sfx.unlock();
+  const outcome = await presentAstraShare();
+  const y = corePos().y + 56;
+  const st = monetization.getState();
+  if (outcome === 'cancelled') {
+    shareBusy = false;
+    btnShareAdFree.disabled = false;
+    btnShareAdFreeFail.disabled = false;
+    return;
+  }
+  if (outcome === 'unavailable') {
+    showShareFeedback('Sharing unavailable on this device');
+    spawnPopup(W / 2, y, 'Sharing unavailable on this device', '#ff8fa3', true);
+  } else if (outcome === 'copied') {
+    showShareFeedback('Play Store link copied!');
+    spawnPopup(W / 2, y, 'Play Store link copied!', '#6ee7b7', true);
+  }
+
+  if (st.native && !st.adsRemoved && (outcome === 'shared' || outcome === 'copied')) {
+    const reward = grantShareReward();
+    if (reward.granted) {
+      monetization.syncShareAdFree();
+      sfx.playJackpot();
+      showShareFeedback('24h ad-free unlocked!');
+      spawnPopup(W / 2, y, '24H AD-FREE UNLOCKED!', '#6ee7b7', true);
+    } else if (outcome === 'shared') {
+      showShareFeedback('Thanks for sharing Astra Sling!');
+      spawnPopup(W / 2, y, 'Thanks for sharing Astra Sling!', '#ffe066', true);
+    }
+  } else if (outcome === 'shared') {
+    showShareFeedback('Thanks for sharing Astra Sling!');
+    spawnPopup(W / 2, y, 'Thanks for sharing Astra Sling!', '#ffe066', true);
+  }
+
+  shareBusy = false;
+  btnShareAdFree.disabled = false;
+  btnShareAdFreeFail.disabled = false;
+  const feedback = shareAdFreeStatus.textContent;
+  const failFeedback = shareAdFreeStatusFail.textContent;
+  syncStoreUi();
+  if (outcome !== 'cancelled') {
+    shareAdFreeStatus.textContent = feedback;
+    if (lost) shareAdFreeStatusFail.textContent = failFeedback;
+  }
+}
+
+btnShareAdFree.addEventListener('click', shareAstraSling);
+btnShareAdFreeFail.addEventListener('click', shareAstraSling);
 
 btnRevive.addEventListener('click', async () => {
   if (storeBusy || !lost || !lostByLives || reviveUsedThisStage) return;
@@ -2018,6 +2117,7 @@ function triggerVictory() {
         winSub.textContent = 'You mastered Scoops, Target Bats, Pipes & Spirals!';
         winScoreVal.textContent = 'READY!';
         btnNextLevel.textContent = `PLAY LEVEL ${savedCampaignLevel} ▸`;
+        syncStoreUi();
         winModal.classList.remove('is-hidden');
       }, 950);
     }
@@ -2048,6 +2148,7 @@ function triggerVictory() {
     winSub.textContent = `${WORLDS[worldIdx].name} • +${coinReward} Coins`;
     winScoreVal.textContent = score.toLocaleString();
     btnNextLevel.textContent = 'NEXT LEVEL ▸';
+    syncStoreUi();
     winModal.classList.remove('is-hidden');
   }, 1150);
 }
