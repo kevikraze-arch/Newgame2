@@ -3,6 +3,7 @@
 // Capacitor Android app. Every public call resolves even when the SDKs fail, so
 // the game can never get stuck behind an ad or a purchase sheet.
 import { Capacitor } from '@capacitor/core';
+import { isShareAdFreeActive, onShareRewardChange } from './shareReward.js';
 
 export const REMOVE_ADS_PRODUCT_ID = 'remove_ads';
 const FALLBACK_PRICE = '£2.99';
@@ -69,6 +70,10 @@ function emit() {
   });
 }
 
+function forcedAdsPaused() {
+  return adsRemoved || isShareAdFreeActive();
+}
+
 export function getState() {
   return {
     native,
@@ -76,7 +81,9 @@ export function getState() {
     billingAvailable,
     priceLabel,
     rewardedReady: native && adsReady && rewardedLoaded && !adsRemoved,
-    privacyOptionsRequired
+    privacyOptionsRequired,
+    shareAdFreeActive: isShareAdFreeActive(),
+    forcedAdsPaused: forcedAdsPaused()
   };
 }
 
@@ -213,8 +220,13 @@ async function initAds() {
   }
 }
 
+function hideForcedBanner() {
+  if (!AdMob) return;
+  AdMob.hideBanner?.().catch(() => {});
+}
+
 function preloadInterstitial() {
-  if (!adsReady || adsRemoved || interstitialLoaded || interstitialLoading) return;
+  if (!adsReady || forcedAdsPaused() || interstitialLoaded || interstitialLoading) return;
   interstitialLoading = true;
   AdMob.prepareInterstitial({ adId: INTERSTITIAL_ID, isTesting: INTERSTITIAL_TESTING, immersiveMode: true }).catch(() => {
     interstitialLoading = false;
@@ -234,7 +246,7 @@ function preloadRewarded() {
  * Always resolves: `true` if an ad was shown, `false` if skipped or failed.
  */
 export async function maybeShowInterstitial() {
-  if (!native || !adsReady || adsRemoved) return false;
+  if (!native || !adsReady || forcedAdsPaused()) return false;
   const now = Date.now();
   if (now - sessionStart < FIRST_AD_GRACE_MS || now - lastInterstitialAt < INTERSTITIAL_COOLDOWN_MS) return false;
   if (!interstitialLoaded) {
@@ -324,10 +336,19 @@ export async function showPrivacyOptions() {
   }
 }
 
+export function syncShareAdFree() {
+  if (forcedAdsPaused()) hideForcedBanner();
+  else if (adsReady && !adsRemoved) preloadInterstitial();
+  emit();
+}
+
 let started = false;
 export async function init() {
   if (!native || started) return;
   started = true;
+  onShareRewardChange(() => syncShareAdFree());
   await initBilling(); // ownership first, so buyers never see the consent form or an ad
+  // Share-for-ad-free only pauses forced ads; rewarded videos still need the SDK.
   if (!adsRemoved) await initAds();
+  if (forcedAdsPaused()) hideForcedBanner();
 }
