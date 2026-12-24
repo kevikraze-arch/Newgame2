@@ -1,11 +1,11 @@
 import './style.css';
+import { MORE_GAMES } from './data/moreGames.js';
 import { ThreeTouchLayer } from './engine/threeTouchLayer.js';
 import { sfx } from './audio/synth.js';
 import { RetentionNotifier } from './services/notifications.js';
 import { TUTORIAL_SLIDES, TutorialDemoPlayer } from './tutorialDemos.js';
 import * as monetization from './services/monetization.js';
 import { recordWinAndMaybeAsk, openStoreListingForReview } from './services/review.js';
-import { MORE_GAMES } from './data/moreGames.js';
 import { presentAstraShare } from './services/share.js';
 import {
   getShareRewardState,
