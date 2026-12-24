@@ -198,6 +198,9 @@
             <button id="btn-menu-practice" class="blue-action-btn" type="button">
               🕹️ HANDS-ON TRAINING STAGE
             </button>
+            <button id="btn-more-games" class="blue-action-btn" type="button">
+              🎮 MORE GAMES
+            </button>
             <button id="btn-remove-ads" class="gold-continue-btn is-hidden" type="button">
               🚫 REMOVE ADS (£2.99)
             </button>
@@ -208,10 +211,23 @@
               <p id="share-adfree-status" class="share-adfree-status">Send the Google Play link to a friend.</p>
             </div>
             <div id="store-links" class="store-links is-hidden">
+              <button id="btn-rate-app" class="store-link-btn" type="button">Rate Astra Sling</button>
               <button id="btn-restore-purchases" class="store-link-btn" type="button">Restore Purchases</button>
               <button id="btn-privacy-options" class="store-link-btn is-hidden" type="button">Privacy Choices</button>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- More Games (other Braw Studios titles; list lives in src/data/moreGames.js) -->
+      <div id="more-games-modal" class="menu-overlay more-games-overlay is-hidden" role="dialog" aria-labelledby="more-games-title">
+        <div class="tutorial-card more-games-card">
+          <div class="tut-header">
+            <span class="tut-step-pill">BRAW STUDIOS</span>
+            <button id="btn-more-games-close" class="tut-close-btn" type="button" aria-label="Close More Games">✕</button>
+          </div>
+          <h2 id="more-games-title" class="tut-heading">MORE GAMES</h2>
+          <ul id="more-games-list" class="more-games-list"></ul>
         </div>
       </div>
 
