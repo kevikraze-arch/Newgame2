@@ -203,7 +203,22 @@
             <button id="btn-menu-practice" class="blue-action-btn" type="button">
               🕹️ HANDS-ON TRAINING STAGE
             </button>
+            <button id="btn-more-games" class="blue-action-btn" type="button">
+              🎮 MORE GAMES
+            </button>
           </div>
+        </div>
+      </div>
+
+      <!-- More Games (other Braw Studios titles; list lives in src/data/moreGames.js) -->
+      <div id="more-games-modal" class="menu-overlay more-games-overlay is-hidden" role="dialog" aria-labelledby="more-games-title">
+        <div class="tutorial-card more-games-card">
+          <div class="tut-header">
+            <span class="tut-step-pill">BRAW STUDIOS</span>
+            <button id="btn-more-games-close" class="tut-close-btn" type="button" aria-label="Close More Games">✕</button>
+          </div>
+          <h2 id="more-games-title" class="tut-heading">MORE GAMES</h2>
+          <ul id="more-games-list" class="more-games-list"></ul>
         </div>
       </div>
 
