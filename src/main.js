@@ -1,4 +1,5 @@
 import './style.css';
+import { MORE_GAMES } from './data/moreGames.js';
 import { ThreeTouchLayer } from './engine/threeTouchLayer.js';
 import { sfx } from './audio/synth.js';
 import { RetentionNotifier } from './services/notifications.js';
@@ -2201,6 +2202,57 @@ function closeMainMenuAndPlay() {
   }
 }
 
+// More Games list
+const moreGamesModal = document.getElementById('more-games-modal');
+const moreGamesList = document.getElementById('more-games-list');
+const btnMoreGames = document.getElementById('btn-more-games');
+
+function renderMoreGames() {
+  moreGamesList.replaceChildren(
+    ...MORE_GAMES.map((g) => {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.className = 'more-game';
+      a.href = g.url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      const img = document.createElement('img');
+      img.src = g.image;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.width = 480;
+      img.height = 270;
+      const info = document.createElement('div');
+      info.className = 'more-game-info';
+      const tag = document.createElement('span');
+      tag.className = 'more-game-tag';
+      tag.textContent = g.tag;
+      const name = document.createElement('strong');
+      name.textContent = g.name;
+      const blurb = document.createElement('p');
+      blurb.textContent = g.blurb;
+      const cta = document.createElement('span');
+      cta.className = 'more-game-cta';
+      cta.textContent = `${g.cta} ▸`;
+      info.append(tag, name, blurb, cta);
+      a.append(img, info);
+      li.append(a);
+      return li;
+    })
+  );
+}
+
+btnMoreGames.classList.toggle('is-hidden', MORE_GAMES.length === 0);
+btnMoreGames.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playSwap();
+  if (!moreGamesList.childElementCount) renderMoreGames();
+  moreGamesModal.classList.remove('is-hidden');
+});
+document.getElementById('btn-more-games-close').addEventListener('click', () => {
+  sfx.playSwap();
+  moreGamesModal.classList.add('is-hidden');
+});
 function openLevelSelect() {
   sfx.unlock();
   sfx.playSwap();
