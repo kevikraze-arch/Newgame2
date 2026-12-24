@@ -4,6 +4,16 @@ import { ThreeTouchLayer } from './engine/threeTouchLayer.js';
 import { sfx } from './audio/synth.js';
 import { RetentionNotifier } from './services/notifications.js';
 import { TUTORIAL_SLIDES, TutorialDemoPlayer } from './tutorialDemos.js';
+import * as monetization from './services/monetization.js';
+import { recordWinAndMaybeAsk, openStoreListingForReview } from './services/review.js';
+import { presentAstraShare } from './services/share.js';
+import {
+  getShareRewardState,
+  grantShareReward,
+  onShareRewardChange,
+  refreshShareReward,
+  shareStatusCopy
+} from './services/shareReward.js';
 
 // --- DOM Elements ---
 const shell = document.getElementById('game-shell');
@@ -83,6 +93,17 @@ const winSub = document.getElementById('win-sub');
 const winScoreVal = document.getElementById('win-score-val');
 const btnContinueMoves = document.getElementById('btn-continue-moves');
 const btnNextLevel = document.getElementById('btn-next-level');
+const btnRevive = document.getElementById('btn-revive');
+const btnRemoveAds = document.getElementById('btn-remove-ads');
+const btnRemoveAdsFail = document.getElementById('btn-remove-ads-fail');
+const shareAdFreeCard = document.getElementById('share-adfree-card');
+const btnShareAdFree = document.getElementById('btn-share-adfree');
+const shareAdFreeStatus = document.getElementById('share-adfree-status');
+const btnShareAdFreeFail = document.getElementById('btn-share-adfree-fail');
+const shareAdFreeStatusFail = document.getElementById('share-adfree-status-fail');
+const storeLinks = document.getElementById('store-links');
+const btnRestorePurchases = document.getElementById('btn-restore-purchases');
+const btnPrivacyOptions = document.getElementById('btn-privacy-options');
 
 // --- Rich Cartoon-3D Candy/Toy Ball Palette (Spot-On Look Preserved!) ---
 const BALL_STYLES = [
@@ -192,8 +213,12 @@ const threeLayer = new ThreeTouchLayer(threeContainer);
 let W = 390;
 let H = 760;
 let S = 1;
+let boardReady = false;
+let relayouting = false;
 
 function resizeViewport() {
+  const prevW = W;
+  const prevH = H;
   const rect = shell.getBoundingClientRect();
   W = Math.max(300, rect.width);
   H = Math.max(520, rect.height);
@@ -205,6 +230,16 @@ function resizeViewport() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   threeLayer.resize(W, H);
+
+  // Android fullscreen and the system "swipe to exit" hint change the WebView
+  // size after the first layout. Rebuild an unstarted level so the cluster is
+  // measured against the real board instead of immediately overflowing.
+  const resized = Math.abs(W - prevW) > 2 || Math.abs(H - prevH) > 2;
+  if (boardReady && !relayouting && resized && !hasFiredThisStage && !shot) {
+    relayouting = true;
+    initLevel(level);
+    relayouting = false;
+  }
 }
 resizeViewport();
 window.addEventListener('resize', resizeViewport);
@@ -269,6 +304,8 @@ let lastShotWasBanked = false;
 const MAX_SWAPS_PER_STAGE = 3;
 let swapsLeft = MAX_SWAPS_PER_STAGE;
 let menuOpen = true;
+let lostByLives = false;
+let reviveUsedThisStage = false;
 // Extra moves: +3 per rescue, and the price doubles each time within one attempt.
 const CONTINUE_MOVES = 3;
 const CONTINUE_BASE_COST = 150;
@@ -320,6 +357,7 @@ let lost = false;
 let winTimer = 0;
 let shotsUntilDrop = 3;
 let overloadTimer = 0;
+let orbitGrace = 0;
 let hasFiredThisStage = false;
 let turnPendingEnd = false;
 let turnSettleTimer = 0;
@@ -851,6 +889,12 @@ function setupBoardContraptions(c, outer) {
 
 function initLevel(lvl) {
   isTrainingMode = false;
+  lostByLives = false;
+  reviveUsedThisStage = false;
+  btnRevive.classList.add('is-hidden');
+  btnRemoveAdsFail.classList.add('is-hidden');
+  btnShareAdFreeFail.classList.add('is-hidden');
+  shareAdFreeStatusFail.classList.add('is-hidden');
   continuesThisAttempt = 0;
   const prevHighest = highestLevel;
   level = Math.max(1, lvl);
@@ -906,6 +950,7 @@ function initLevel(lvl) {
   winTimer = 0;
   shotsUntilDrop = spec.dropEvery;
   overloadTimer = 0;
+  orbitGrace = 0.9;
   hasFiredThisStage = false;
   turnPendingEnd = false;
   turnSettleTimer = 0;
@@ -1042,6 +1087,11 @@ function initLevel(lvl) {
  * Lets players physically try Core Matching/Swaps, Scoop Catch-and-Top-Drop, and Linked Bats/Pipes/Spirals!
  */
 function initTrainingStage(phase = 0) {
+  lostByLives = false;
+  btnRevive.classList.add('is-hidden');
+  btnRemoveAdsFail.classList.add('is-hidden');
+  btnShareAdFreeFail.classList.add('is-hidden');
+  shareAdFreeStatusFail.classList.add('is-hidden');
   if (!isTrainingMode) {
     savedCampaignLevel = level;
   }
@@ -1206,6 +1256,230 @@ function spawnSkyDropBalls(count = 1) {
   spawnPopup(c.x, 110, `☄️ +${count} ARMOR DROP!`, '#ff8fa3');
 }
 
+// --- Ads & "Remove Ads" purchase (Android app only; hidden on the web build) ---
+let storeBusy = false;
+
+function syncShareUi() {
+  const st = monetization.getState();
+  const copy = shareStatusCopy(getShareRewardState(), { native: st.native, adsRemoved: st.adsRemoved });
+  btnShareAdFree.textContent = copy.button;
+  btnShareAdFreeFail.textContent = copy.button;
+  shareAdFreeStatus.textContent = copy.detail;
+  shareAdFreeStatusFail.textContent = copy.detail;
+  shareAdFreeCard.classList.remove('is-hidden');
+  const showFailShare = Boolean(lost);
+  btnShareAdFreeFail.classList.toggle('is-hidden', !showFailShare);
+  shareAdFreeStatusFail.classList.toggle('is-hidden', !showFailShare);
+}
+
+function showShareFeedback(message) {
+  shareAdFreeStatus.textContent = message;
+  if (lost) shareAdFreeStatusFail.textContent = message;
+}
+
+// More Games list + Rate link
+const moreGamesModal = document.getElementById('more-games-modal');
+const moreGamesList = document.getElementById('more-games-list');
+const btnMoreGames = document.getElementById('btn-more-games');
+const btnRateApp = document.getElementById('btn-rate-app');
+
+function renderMoreGames() {
+  moreGamesList.replaceChildren(
+    ...MORE_GAMES.map((g) => {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.className = 'more-game';
+      a.href = g.url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      const img = document.createElement('img');
+      img.src = g.image;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.width = 480;
+      img.height = 270;
+      const info = document.createElement('div');
+      info.className = 'more-game-info';
+      const tag = document.createElement('span');
+      tag.className = 'more-game-tag';
+      tag.textContent = g.tag;
+      const name = document.createElement('strong');
+      name.textContent = g.name;
+      const blurb = document.createElement('p');
+      blurb.textContent = g.blurb;
+      const cta = document.createElement('span');
+      cta.className = 'more-game-cta';
+      cta.textContent = `${g.cta} ▸`;
+      info.append(tag, name, blurb, cta);
+      a.append(img, info);
+      li.append(a);
+      return li;
+    })
+  );
+}
+
+btnMoreGames.classList.toggle('is-hidden', MORE_GAMES.length === 0);
+btnMoreGames.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playSwap();
+  if (!moreGamesList.childElementCount) renderMoreGames();
+  moreGamesModal.classList.remove('is-hidden');
+});
+document.getElementById('btn-more-games-close').addEventListener('click', () => {
+  sfx.playSwap();
+  moreGamesModal.classList.add('is-hidden');
+});
+btnRateApp.addEventListener('click', () => {
+  sfx.unlock();
+  openStoreListingForReview();
+});
+
+function syncStoreUi() {
+  const st = monetization.getState();
+  const canSell = st.native && st.billingAvailable && !st.adsRemoved;
+  const label = `🚫 REMOVE ADS (${st.priceLabel})`;
+  btnRemoveAds.textContent = label;
+  btnRemoveAdsFail.textContent = label;
+  btnRemoveAds.classList.toggle('is-hidden', !canSell);
+  btnRemoveAdsFail.classList.toggle('is-hidden', !(canSell && lost));
+  storeLinks.classList.toggle('is-hidden', !st.native);
+  btnRestorePurchases.classList.toggle('is-hidden', !(st.billingAvailable && !st.adsRemoved));
+  btnPrivacyOptions.classList.toggle('is-hidden', !st.privacyOptionsRequired);
+
+  // One revive per stage attempt after losing all hearts: free for Remove Ads owners, a rewarded video otherwise.
+  const reviveOffered = lost && lostByLives && !isTrainingMode && !reviveUsedThisStage && (st.adsRemoved || st.rewardedReady);
+  btnRevive.textContent = st.adsRemoved ? '❤️ FREE REVIVE (+1 ❤️)' : '▶ WATCH AD: REVIVE +1 ❤️';
+  btnRevive.classList.toggle('is-hidden', !reviveOffered);
+  syncShareUi();
+}
+
+monetization.onChange(syncStoreUi);
+onShareRewardChange(() => {
+  monetization.syncShareAdFree();
+  syncStoreUi();
+});
+monetization.init().then(syncStoreUi);
+syncStoreUi();
+setInterval(() => {
+  refreshShareReward();
+}, 30_000);
+
+async function buyRemoveAds() {
+  if (storeBusy) return;
+  storeBusy = true;
+  sfx.unlock();
+  const result = await monetization.purchaseRemoveAds();
+  storeBusy = false;
+  const y = corePos().y + 56;
+  if (result === 'purchased') {
+    sfx.playJackpot();
+    spawnPopup(W / 2, y, '🎉 ADS REMOVED! THANK YOU!', '#6ee7b7', true);
+  } else if (result === 'pending') {
+    spawnPopup(W / 2, y, '⏳ Purchase pending approval', '#ffe066', true);
+  } else if (result === 'unavailable') {
+    spawnPopup(W / 2, y, 'Store unavailable. Try again later', '#ff8fa3', true);
+  }
+  syncStoreUi();
+}
+
+btnRemoveAds.addEventListener('click', buyRemoveAds);
+btnRemoveAdsFail.addEventListener('click', buyRemoveAds);
+
+btnRestorePurchases.addEventListener('click', async () => {
+  if (storeBusy) return;
+  storeBusy = true;
+  sfx.unlock();
+  const result = await monetization.restorePurchases();
+  storeBusy = false;
+  const y = corePos().y + 56;
+  if (result === 'restored') spawnPopup(W / 2, y, '✅ REMOVE ADS RESTORED!', '#6ee7b7', true);
+  else if (result === 'none') spawnPopup(W / 2, y, 'No purchases to restore', '#cbd5e1', true);
+  else spawnPopup(W / 2, y, 'Store unavailable. Try again later', '#ff8fa3', true);
+  syncStoreUi();
+});
+
+btnPrivacyOptions.addEventListener('click', () => monetization.showPrivacyOptions());
+
+let shareBusy = false;
+async function shareAstraSling() {
+  if (shareBusy) return;
+  shareBusy = true;
+  btnShareAdFree.disabled = true;
+  btnShareAdFreeFail.disabled = true;
+  sfx.unlock();
+  const outcome = await presentAstraShare();
+  const y = corePos().y + 56;
+  const st = monetization.getState();
+  if (outcome === 'cancelled') {
+    shareBusy = false;
+    btnShareAdFree.disabled = false;
+    btnShareAdFreeFail.disabled = false;
+    return;
+  }
+  if (outcome === 'unavailable') {
+    showShareFeedback('Sharing unavailable on this device');
+    spawnPopup(W / 2, y, 'Sharing unavailable on this device', '#ff8fa3', true);
+  } else if (outcome === 'copied') {
+    showShareFeedback('Play Store link copied!');
+    spawnPopup(W / 2, y, 'Play Store link copied!', '#6ee7b7', true);
+  }
+
+  if (st.native && !st.adsRemoved && (outcome === 'shared' || outcome === 'copied')) {
+    const reward = grantShareReward();
+    if (reward.granted) {
+      monetization.syncShareAdFree();
+      sfx.playJackpot();
+      showShareFeedback('24h ad-free unlocked!');
+      spawnPopup(W / 2, y, '24H AD-FREE UNLOCKED!', '#6ee7b7', true);
+    } else if (outcome === 'shared') {
+      showShareFeedback('Thanks for sharing Astra Sling!');
+      spawnPopup(W / 2, y, 'Thanks for sharing Astra Sling!', '#ffe066', true);
+    }
+  } else if (outcome === 'shared') {
+    showShareFeedback('Thanks for sharing Astra Sling!');
+    spawnPopup(W / 2, y, 'Thanks for sharing Astra Sling!', '#ffe066', true);
+  }
+
+  shareBusy = false;
+  btnShareAdFree.disabled = false;
+  btnShareAdFreeFail.disabled = false;
+  const feedback = shareAdFreeStatus.textContent;
+  const failFeedback = shareAdFreeStatusFail.textContent;
+  syncStoreUi();
+  if (outcome !== 'cancelled') {
+    shareAdFreeStatus.textContent = feedback;
+    if (lost) shareAdFreeStatusFail.textContent = failFeedback;
+  }
+}
+
+btnShareAdFree.addEventListener('click', shareAstraSling);
+btnShareAdFreeFail.addEventListener('click', shareAstraSling);
+
+btnRevive.addEventListener('click', async () => {
+  if (storeBusy || !lost || !lostByLives || reviveUsedThisStage) return;
+  storeBusy = true;
+  sfx.unlock();
+  const earned = monetization.getState().adsRemoved || (await monetization.showRewarded());
+  storeBusy = false;
+  if (!earned || !lost) {
+    syncStoreUi();
+    return;
+  }
+  reviveUsedThisStage = true;
+  lives = 1;
+  lost = false;
+  lostByLives = false;
+  zeroMovesTimer = 0;
+  turnPendingEnd = false;
+  if (moves <= 0) moves = 3;
+  winModal.classList.add('is-hidden');
+  pickSmartColors(true);
+  sfx.playBooster();
+  spawnPopup(W / 2, corePos().y + 64, '❤️ REVIVED! KEEP GOING!', '#6ee7b7', true);
+  syncHud();
+  syncStoreUi();
+});
+
 function loseHeart(reasonText) {
   if (won || lost) return;
   lives = Math.max(0, lives - 1);
@@ -1218,8 +1492,10 @@ function loseHeart(reasonText) {
 
   if (lives <= 0) {
     lost = true;
+    lostByLives = true;
     setTimeout(() => {
       btnContinueMoves.classList.add('is-hidden');
+      syncStoreUi();
       winStars.textContent = '💔 💔 💔';
       winHeading.textContent = isTrainingMode
         ? `TRAINING STEP ${trainingPhase + 1} FAILED`
@@ -1235,6 +1511,8 @@ function loseHeart(reasonText) {
 function showOutOfMovesModal() {
   if (won || lost) return;
   lost = true;
+  lostByLives = false;
+  syncStoreUi();
   sfx.playLifeLost();
 
   if (isTrainingMode) {
@@ -1898,6 +2176,7 @@ function triggerVictory() {
         winSub.textContent = 'You mastered Scoops, Target Bats, Pipes & Spirals!';
         winScoreVal.textContent = 'READY!';
         btnNextLevel.textContent = `PLAY LEVEL ${savedCampaignLevel} ▸`;
+        syncStoreUi();
         winModal.classList.remove('is-hidden');
       }, 950);
     }
@@ -1926,8 +2205,11 @@ function triggerVictory() {
       '★ '.repeat(stars).trim() + (stars < 3 ? ' ' + '☆ '.repeat(3 - stars).trim() : '');
     winHeading.textContent = `LEVEL ${level} CLEAR!`;
     winSub.textContent = `${WORLDS[worldIdx].name} • +${coinReward} Coins`;
+    // After a good win is the one moment we may ask for a Play review (rules in services/review.js).
+    setTimeout(() => recordWinAndMaybeAsk({ stars }), 1400);
     winScoreVal.textContent = score.toLocaleString();
     btnNextLevel.textContent = 'NEXT LEVEL ▸';
+    syncStoreUi();
     winModal.classList.remove('is-hidden');
   }, 1150);
 }
@@ -2202,57 +2484,6 @@ function closeMainMenuAndPlay() {
   }
 }
 
-// More Games list
-const moreGamesModal = document.getElementById('more-games-modal');
-const moreGamesList = document.getElementById('more-games-list');
-const btnMoreGames = document.getElementById('btn-more-games');
-
-function renderMoreGames() {
-  moreGamesList.replaceChildren(
-    ...MORE_GAMES.map((g) => {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.className = 'more-game';
-      a.href = g.url;
-      a.target = '_blank';
-      a.rel = 'noopener';
-      const img = document.createElement('img');
-      img.src = g.image;
-      img.alt = '';
-      img.loading = 'lazy';
-      img.width = 480;
-      img.height = 270;
-      const info = document.createElement('div');
-      info.className = 'more-game-info';
-      const tag = document.createElement('span');
-      tag.className = 'more-game-tag';
-      tag.textContent = g.tag;
-      const name = document.createElement('strong');
-      name.textContent = g.name;
-      const blurb = document.createElement('p');
-      blurb.textContent = g.blurb;
-      const cta = document.createElement('span');
-      cta.className = 'more-game-cta';
-      cta.textContent = `${g.cta} ▸`;
-      info.append(tag, name, blurb, cta);
-      a.append(img, info);
-      li.append(a);
-      return li;
-    })
-  );
-}
-
-btnMoreGames.classList.toggle('is-hidden', MORE_GAMES.length === 0);
-btnMoreGames.addEventListener('click', () => {
-  sfx.unlock();
-  sfx.playSwap();
-  if (!moreGamesList.childElementCount) renderMoreGames();
-  moreGamesModal.classList.remove('is-hidden');
-});
-document.getElementById('btn-more-games-close').addEventListener('click', () => {
-  sfx.playSwap();
-  moreGamesModal.classList.add('is-hidden');
-});
 function openLevelSelect() {
   sfx.unlock();
   sfx.playSwap();
@@ -2657,8 +2888,19 @@ btnContinueMoves.addEventListener('click', () => {
   syncHud();
 });
 
-btnNextLevel.addEventListener('click', () => {
+let retryInFlight = false;
+btnNextLevel.addEventListener('click', async () => {
   sfx.unlock();
+  if (retryInFlight) return;
+  // Interstitial between a failed attempt and the retry (never in training, never for Remove Ads owners).
+  if (lost && !isTrainingMode) {
+    retryInFlight = true;
+    try {
+      await monetization.maybeShowInterstitial();
+    } finally {
+      retryInFlight = false;
+    }
+  }
   if (isTrainingMode) {
     if (lost) {
       initTrainingStage(trainingPhase);
@@ -3227,8 +3469,37 @@ function drawCartoonLauncher(s, aimAngle, pullX, pullY, now) {
 // ============================================================================
 // MAIN PHYSICS & RENDER LOOP
 // ============================================================================
-initLevel(level);
 let lastTime = performance.now();
+let loopStarted = false;
+
+function bootBoard() {
+  const rect = shell.getBoundingClientRect();
+  if (rect.width < 80 || rect.height < 80) {
+    requestAnimationFrame(bootBoard);
+    return;
+  }
+  resizeViewport();
+  if (!boardReady) {
+    relayouting = true;
+    initLevel(level);
+    relayouting = false;
+    boardReady = true;
+  }
+  if (!loopStarted) {
+    loopStarted = true;
+    lastTime = performance.now();
+    requestAnimationFrame(frame);
+  }
+}
+
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => {
+    if (!boardReady) return;
+    resizeViewport();
+  }).observe(shell);
+}
+
+requestAnimationFrame(bootBoard);
 
 function computeAimPreview(c, s, cR, oR, GM, launcher, elapsed) {
   const maxSteps = 148;
@@ -3586,8 +3857,11 @@ function frame(now) {
       }
     }
 
-    // Cluster Max-Size Overload Penalty
-    if (!won && outerEdge > dangerR()) {
+    // Cluster Max-Size Overload Penalty. A short grace covers the frame where
+    // Android applies fullscreen insets and the board is rebuilt.
+    if (orbitGrace > 0) {
+      orbitGrace = Math.max(0, orbitGrace - dt);
+    } else if (!won && outerEdge > dangerR()) {
       overloadTimer += dt;
       if (overloadTimer >= 1.6) {
         overloadTimer = 0;
@@ -4622,5 +4896,3 @@ function frame(now) {
   ctx.restore();
   requestAnimationFrame(frame);
 }
-
-requestAnimationFrame(frame);

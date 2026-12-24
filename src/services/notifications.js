@@ -73,8 +73,15 @@ export class RetentionNotifier {
 
   async requestAndEnable(currentLevel = 1) {
     if (!this.isSupported()) {
-      // iOS Safari inside non-standalone tab requires Add to Home Screen for Web Push
-      this.onToast?.('📲 Add to Home Screen on iPhone for Alerts!', '#ffe066');
+      // Android WebView does not implement the Web Notifications API.
+      // iOS Safari inside a browser tab needs Add to Home Screen for Web Push.
+      const inNativeApp = window.Capacitor?.isNativePlatform?.() === true;
+      this.onToast?.(
+        inNativeApp
+          ? '🔔 Device alerts are not included in this app build.'
+          : '📲 Add to Home Screen on iPhone for Alerts!',
+        '#ffe066'
+      );
       return { granted: false, reason: 'unsupported' };
     }
 

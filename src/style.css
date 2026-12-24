@@ -562,6 +562,8 @@ body {
 
 .win-plaque {
   width: min(340px, 100%);
+  max-height: 90dvh;
+  overflow-y: auto;
   padding: 26px 22px 22px;
   background: linear-gradient(180deg, #fff9eb 0%, #ffe9bd 100%);
   border: 4px solid #f59e0b;
@@ -711,6 +713,8 @@ body {
 
 .menu-card {
   width: min(356px, 100%);
+  max-height: 90dvh;
+  overflow-y: auto;
   padding: 24px 20px 20px;
   background: linear-gradient(180deg, #16336b 0%, #0b1c40 100%);
   border: 3px solid #ffd84d;
@@ -1043,6 +1047,80 @@ body {
   font-weight: 700;
   letter-spacing: 0.04em;
   cursor: pointer;
+}
+
+/* Store row under the main menu buttons (Android app only) */
+.store-links {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 2px;
+}
+
+.store-links.is-hidden {
+  display: none;
+}
+
+.store-link-btn {
+  background: none;
+  border: 0;
+  padding: 6px 4px;
+  color: #cbd5e1;
+  font: 800 12px 'Nunito', sans-serif;
+  letter-spacing: 0.04em;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.store-link-btn.is-hidden {
+  display: none;
+}
+
+.share-adfree-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.share-adfree-btn {
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: 18px;
+  border: 2px solid #f9a8d4;
+  border-bottom: 5px solid #9d174d;
+  background: linear-gradient(180deg, #f472b6 0%, #db2777 100%);
+  color: #ffffff;
+  font-family: var(--font-title);
+  font-size: 0.92rem;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 0 rgba(80, 10, 40, 0.7);
+  cursor: pointer;
+}
+
+.share-adfree-btn:active {
+  transform: translateY(3px);
+}
+
+.share-adfree-btn:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.share-adfree-status {
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: #fbcfe8;
+}
+
+.share-adfree-btn.is-fail {
+  border-color: #f9a8d4;
+}
+
+.share-adfree-status.is-fail {
+  color: #9d174d;
+  margin-top: -2px;
 }
 
 /* Phones: the level arrows crowd out the level label, and tapping the label
